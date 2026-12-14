@@ -1,0 +1,1475 @@
+/* Liquid Glass for YouTube Music.
+   Based on the "Music · Liquid Glass" mockup. Tokens, glass and animations come from there. */
+
+@property --a1 { syntax: '<color>'; inherits: true; initial-value: #ff5fa2; }
+@property --a2 { syntax: '<color>'; inherits: true; initial-value: #8b5cf6; }
+@property --a3 { syntax: '<color>'; inherits: true; initial-value: #2a0f3d; }
+@property --hov { syntax: '<number>'; inherits: false; initial-value: 0; }
+
+html.ytlg {
+  --sbw: 312px;
+  --spring: linear(0,0.006,0.025 2.8%,0.101 6.1%,0.539 18.9%,0.721 25.3%,0.849 31.5%,0.937 38.1%,0.968 41.8%,0.991 45.7%,1.006 50.1%,1.015 55%,1.017 63.9%,1.001 85.9%,1);
+  --bounce: linear(0,0.157,0.497 9.4%,0.856 16.8%,1.06 24%,1.117 28.4%,1.124 31.6%,1.087 37.6%,1.012 46.4%,0.986 51.6%,0.983 56.7%,1.002 70.4%,1);
+  --jelly: linear(0,0.24 5%,0.73 13%,1.1 21%,1.2 26%,1.17 31%,1.02 41%,0.96 47%,0.97 55%,1.01 66%,1);
+  --ease: cubic-bezier(.2,.8,.2,1);
+  --t2: rgba(245,245,247,.76);
+  --t3: rgba(245,245,247,.62);
+  --ytlg-font: "Inter", "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  /* no color transition on <html>: animating an inherited variable recalculates the whole page every frame */
+  background: #07070b !important;
+  color-scheme: dark;
+}
+html.ytlg.ytlg-rail { --sbw: 108px; }
+
+/* YouTube Music's own layout variables: make room for the floating sidebar,
+   the top bar and the pill-shaped player. */
+html.ytlg ytmusic-app {
+  --ytmusic-guide-width: calc(var(--sbw) + 20px) !important;
+  --ytmusic-nav-bar-height: 80px !important;
+  --ytmusic-player-bar-height: 104px !important;
+  --ytmusic-general-background-a: transparent !important;
+  --ytmusic-general-background-b: transparent !important;
+  --ytmusic-general-background-c: transparent !important;
+  --ytmusic-background: transparent !important;
+  --ytmusic-brand-background-solid: rgba(14,14,22,.6) !important;
+  --ytmusic-color-white1: #f5f5f7 !important;
+  --ytmusic-color-white2: var(--t2) !important;
+  --ytmusic-color-white3: var(--t3) !important;
+  --paper-slider-active-color: #fff !important;
+  --paper-slider-knob-color: #fff !important;
+  --paper-slider-container-color: rgba(255,255,255,.18) !important;
+  --paper-slider-secondary-color: rgba(255,255,255,.28) !important;
+  --paper-progress-active-color: #fff !important;
+  --paper-progress-container-color: rgba(255,255,255,.18) !important;
+}
+html.ytlg body {
+  background: transparent !important;
+  font-family: var(--ytlg-font) !important;
+  -webkit-font-smoothing: antialiased;
+}
+html.ytlg ytmusic-app,
+html.ytlg ytmusic-app * { font-family: var(--ytlg-font) !important; }
+html.ytlg ytmusic-app { position: relative; z-index: 2; background: transparent !important; }
+
+/* opaque YouTube backgrounds */
+html.ytlg #nav-bar-background,
+html.ytlg #nav-bar-divider,
+html.ytlg #player-bar-background,
+html.ytlg #mini-guide-background,
+html.ytlg #mini-guide,
+html.ytlg tp-yt-app-drawer#guide,
+html.ytlg ytmusic-nav-bar #left-content,
+html.ytlg ytmusic-cast-button,
+html.ytlg ytmusic-player-bar .captions { display: none !important; }
+html.ytlg ytmusic-browse-response .background-gradient,
+html.ytlg ytmusic-browse-response,
+html.ytlg ytmusic-search-page,
+html.ytlg #content.ytmusic-app { background: transparent !important; }
+html.ytlg ytmusic-browse-response .background-gradient { background-image: none !important; }
+
+/* ---------- ambient light ---------- */
+/* Ambient light: a single layer with radial gradients (no blur, no blend and no continuous animation).
+   Painted once and only repainted when the song changes. */
+#ytlg-amb { position: fixed; inset: 0; z-index: 0; pointer-events: none; contain: strict;
+  background:
+    radial-gradient(48vw 48vw at 12% -6%, color-mix(in oklab, var(--a1) 38%, transparent), transparent 70%),
+    radial-gradient(40vw 40vw at 96% 14%, color-mix(in oklab, var(--a2) 30%, transparent), transparent 70%),
+    radial-gradient(62vw 42vw at 52% 108%, color-mix(in oklab, var(--a3) 85%, transparent), transparent 72%),
+    #07070b; }
+#ytlg-amb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(6,6,10,.05), rgba(6,6,10,.5)); }
+html.ytlg-paused #ytlg-amb { opacity: .8; }
+/* small glow only around the pointer */
+/* stays ABOVE everything: with z-index 3 it went under the glass panels (sidebar z 2050, top bar,
+   player) and every mouse move made the GPU redo their blur (backdrop-filter) */
+#ytlg-cursor { position: fixed; left: 0; top: 0; z-index: 9000; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle, rgba(255,255,255,.09) 0%, rgba(255,255,255,.03) 40%, transparent 70%);
+  transition: opacity .4s var(--ease); will-change: transform; }
+#ytlg-cursor.on { opacity: 1; }
+
+/* ---------- LIQUID GLASS ---------- */
+.ytlg-lg, html.ytlg ytmusic-player-bar, html.ytlg ytmusic-search-box .search-box {
+  position: relative; isolation: isolate;
+  background: linear-gradient(180deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.035) 36%, rgba(255,255,255,0) 62%, rgba(255,255,255,.05) 100%), rgba(16,16,26,.24);
+  -webkit-backdrop-filter: blur(22px) saturate(190%);
+  backdrop-filter: blur(22px) saturate(190%);
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.6), inset -1px -1px 0 -.5px rgba(255,255,255,.24), inset 0 0 18px rgba(255,255,255,.07), inset 0 -12px 22px -18px rgba(255,255,255,.4), 0 12px 34px -12px rgba(0,0,0,.6), 0 2px 6px rgba(0,0,0,.18);
+}
+.ytlg-lg.panel {
+  background: linear-gradient(180deg, rgba(255,255,255,.12) 0%, rgba(255,255,255,.03) 22%, rgba(255,255,255,0) 60%, rgba(255,255,255,.04) 100%), rgba(14,14,22,.36);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
+  backdrop-filter: blur(24px) saturate(185%);
+}
+.ytlg-lg.btnc {
+  background: linear-gradient(180deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,.07) 46%, rgba(255,255,255,.03) 100%), rgba(22,22,32,.32);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  backdrop-filter: blur(16px) saturate(180%);
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.7), inset -1px -1px 0 -.5px rgba(255,255,255,.28), inset 0 0 12px rgba(255,255,255,.08), inset 0 -8px 14px -10px rgba(255,255,255,.35), 0 8px 22px -10px rgba(0,0,0,.65), 0 1px 3px rgba(0,0,0,.25);
+}
+/* Performance: the glow that followed the mouse INSIDE the panels (--mx/--my every frame) repainted the gradient and the
+   masked border of the whole panel and redid its blur (the sidebar is 280x1337 px). Now the glow
+   is only #ytlg-cursor, on its own layer above everything (moves by transform, repaints nothing);
+   the panel keeps a fixed highlight that only changes opacity on hover. */
+.ytlg-lg::before, .ytlg-glass::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  background: linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,0) 45%);
+  opacity: 0; transition: opacity .5s var(--ease);
+}
+.ytlg-lg:hover::before, .ytlg-glass:hover::before { opacity: 1; }
+.ytlg-lg::after, .ytlg-glass::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; padding: 1.25px;
+  background: linear-gradient(135deg, rgba(255,255,255,.72), rgba(255,255,255,.1) 22%, rgba(255,255,255,0) 46%, rgba(140,190,255,.16) 72%, rgba(255,170,220,.42) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+}
+.ytlg-glass { position: relative; isolation: isolate; background: linear-gradient(160deg, rgba(255,255,255,.14), rgba(255,255,255,.04) 46%, rgba(255,255,255,.08)); -webkit-backdrop-filter: blur(26px) saturate(180%); backdrop-filter: blur(26px) saturate(180%); box-shadow: inset 1px 1px 0 rgba(255,255,255,.3), inset 0 -1px 0 rgba(255,255,255,.06), 0 18px 44px -22px rgba(0,0,0,.7); }
+
+/* ---------- buttons ---------- */
+#ytlg-root button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; -webkit-tap-highlight-color: transparent; }
+#ytlg-root button:focus-visible { outline: 2px solid rgba(255,255,255,.9); outline-offset: 3px; }
+#ytlg-root, #ytlg-root * { box-sizing: border-box; font-family: var(--ytlg-font); }
+#ytlg-root { color: #f5f5f7; font-feature-settings: "cv11","ss01","ss03"; }
+.ytlg-trunc { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ytlg-btn { position: relative; display: inline-flex !important; align-items: center; justify-content: center; gap: 9px; height: 48px; padding: 0 24px 0 19px !important; border-radius: 999px; font-size: 15px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; color: #fff; transition: transform .6s var(--jelly), box-shadow .4s; }
+.ytlg-btn:hover { transform: translateY(-1px) scale(1.04); }
+.ytlg-btn:active { transform: scale(.93); transition-duration: .12s; }
+.ytlg-btn svg { flex: none; }
+.ytlg-btn-primary { background: linear-gradient(180deg, #ffffff, #e9e9ef) !important; color: #0b0b12 !important; overflow: hidden; box-shadow: inset 0 1px 0 #fff, inset 0 -2px 5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.35), 0 10px 26px -12px color-mix(in oklab, var(--a1) 75%, transparent); }
+.ytlg-btn-primary:hover { box-shadow: inset 0 1px 0 #fff, inset 0 -2px 5px rgba(0,0,0,.12), 0 2px 4px rgba(0,0,0,.35), 0 18px 36px -12px color-mix(in oklab, var(--a1) 95%, transparent); }
+.ytlg-btn-primary::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(105deg, rgba(255,255,255,0) 35%, rgba(255,255,255,.9) 50%, rgba(255,255,255,0) 65%); mix-blend-mode: soft-light; transform: translateX(-110%); transition: transform .9s var(--ease); pointer-events: none; }
+.ytlg-btn-primary:hover::after { transform: translateX(110%); }
+.ytlg-btn-ic { width: 48px; padding: 0 !important; border-radius: 50%; }
+.ytlg-icon-b { position: relative; width: 44px; height: 44px; flex: none; border-radius: 50%; display: grid !important; place-items: center; color: var(--t2); transition: transform .6s var(--jelly), background .25s, color .25s; }
+.ytlg-icon-b:hover { color: #fff; background: rgba(255,255,255,.1) !important; transform: scale(1.06); }
+.ytlg-icon-b:active { transform: scale(.86); transition-duration: .12s; }
+.ytlg-icon-b[disabled] { opacity: .4; cursor: default; transform: none; }
+
+/* ---------- top bar ---------- */
+#ytlg-top { position: fixed; z-index: 2100; top: 16px; left: var(--sbw); right: 24px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; pointer-events: none; transition: left .85s var(--spring); }
+#ytlg-top > * { pointer-events: auto; }
+.ytlg-hist { display: flex; gap: 8px; justify-self: start; }
+.ytlg-nav { display: flex; justify-self: center; padding: 5px; border-radius: 999px; --nw: 116px; }
+.ytlg-ind { position: absolute; border-radius: 999px; background: linear-gradient(180deg, rgba(255,255,255,.36), rgba(255,255,255,.1)); box-shadow: inset 1px 1px 0 rgba(255,255,255,.65), inset -1px -1px 0 rgba(255,255,255,.2), inset 0 -6px 12px -8px rgba(255,255,255,.5), 0 0 28px -6px color-mix(in oklab, var(--a1) 85%, transparent), 0 6px 16px -8px rgba(0,0,0,.6); transition: left .6s var(--spring), right .6s var(--spring), opacity .3s; }
+.ytlg-ind.go-r { transition: right .42s var(--spring), left .72s var(--spring) .07s, opacity .3s; }
+.ytlg-ind.go-l { transition: left .42s var(--spring), right .72s var(--spring) .07s, opacity .3s; }
+.ytlg-ind.off { opacity: 0; }
+.ytlg-nav .ytlg-ind { top: 5px; bottom: 5px; }
+.ytlg-nav-i { position: relative; z-index: 1; width: var(--nw); height: 44px; display: flex !important; align-items: center; justify-content: center !important; gap: 8px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--t2); transition: color .3s, transform .5s var(--jelly); }
+.ytlg-nav-i:hover, .ytlg-nav-i.on { color: #fff; }
+.ytlg-nav-i:active { transform: scale(.93); }
+
+/* YouTube bar: only search and avatar, on the right corner */
+html.ytlg ytmusic-nav-bar { position: fixed !important; top: 16px !important; left: auto !important; right: 24px !important; width: auto !important; height: 48px !important; padding: 0 !important; background: none !important; z-index: 2101 !important; display: flex !important; gap: 10px; align-items: center; }
+html.ytlg ytmusic-nav-bar .center-content { flex: none !important; width: auto !important; padding: 0 !important; display: flex !important; justify-content: flex-end !important; }
+html.ytlg ytmusic-nav-bar #right-content { width: auto !important; min-width: 0 !important; padding: 0 !important; display: flex; align-items: center; }
+html.ytlg ytmusic-search-box { width: 230px !important; max-width: none !important; margin: 0 !important; transition: width .8s var(--spring) !important; }
+html.ytlg ytmusic-search-box[opened], html.ytlg ytmusic-search-box:focus-within { width: 300px !important; }
+html.ytlg ytmusic-search-box .search-container { width: 100% !important; }
+html.ytlg ytmusic-search-box .search-box { height: 48px !important; border: 0 !important; border-radius: 999px !important; padding: 0 12px 0 8px !important; }
+html.ytlg ytmusic-search-box[opened] .search-box { border-radius: 24px 24px 0 0 !important; }
+html.ytlg ytmusic-search-box #input { font-size: 14px !important; color: #fff !important; }
+html.ytlg ytmusic-search-box #input::placeholder { color: var(--t3) !important; text-overflow: ellipsis; }
+html.ytlg ytmusic-search-box #input { text-overflow: ellipsis !important; }
+html.ytlg ytmusic-search-box .search-button, html.ytlg ytmusic-search-box .search-button yt-icon { color: var(--t2) !important; }
+html.ytlg ytmusic-search-box #suggestion-list,
+html.ytlg ytmusic-search-box .suggestion-list { background: rgba(18,18,28,.86) !important; -webkit-backdrop-filter: blur(26px) saturate(180%); backdrop-filter: blur(26px) saturate(180%); border-radius: 0 0 24px 24px !important; border: 0 !important; box-shadow: inset 1px 0 0 rgba(255,255,255,.18), inset -1px 0 0 rgba(255,255,255,.08), 0 24px 44px -18px rgba(0,0,0,.8) !important; overflow: hidden; }
+html.ytlg ytmusic-settings-button { width: 44px !important; height: 44px !important; }
+html.ytlg ytmusic-settings-button yt-icon-button, html.ytlg ytmusic-settings-button #button, html.ytlg ytmusic-settings-button yt-img-shadow, html.ytlg ytmusic-settings-button img { width: 44px !important; height: 44px !important; border-radius: 50% !important; }
+html.ytlg ytmusic-settings-button yt-img-shadow { box-shadow: inset 1px 1px 0 rgba(255,255,255,.7), 0 0 0 2px rgba(255,255,255,.22), 0 8px 20px -8px rgba(0,0,0,.6); transition: transform .6s var(--jelly); overflow: hidden; }
+html.ytlg ytmusic-settings-button:hover yt-img-shadow { transform: scale(1.08); }
+
+/* ---------- sidebar ---------- */
+#ytlg-sb { position: fixed; z-index: 2050; top: 16px; bottom: 16px; left: 16px; width: 280px; border-radius: 34px; display: flex; flex-direction: column; padding: 14px 12px 12px; overflow: hidden; transition: width .85s var(--spring); }
+html.ytlg-rail #ytlg-sb { width: 76px; }
+.ytlg-sb-head { display: flex; align-items: center; gap: 10px; padding: 2px 0 14px 4px; min-height: 58px; }
+html.ytlg-rail .ytlg-sb-head { flex-direction: column; padding-left: 0; gap: 10px; }
+html.ytlg-rail .ytlg-sb-toggle { margin-left: 0 !important; }
+.ytlg-logo { width: 40px; height: 40px; flex: none; border-radius: 13px; display: grid; place-items: center; background: linear-gradient(145deg, var(--a1), var(--a2)); box-shadow: inset 1px 1px 0 rgba(255,255,255,.55), inset 0 -8px 14px -8px rgba(0,0,0,.4), 0 8px 24px -8px var(--a1); }
+.ytlg-logo .lb { transform-box: fill-box; transform-origin: center bottom; animation: ytlg-lb 1.1s ease-in-out infinite; }
+.ytlg-logo .lb:nth-child(2) { animation-delay: -.35s; }
+.ytlg-logo .lb:nth-child(3) { animation-delay: -.7s; }
+.ytlg-logo .lb:nth-child(4) { animation-delay: -.2s; }
+html.ytlg-paused .ytlg-logo .lb { animation-play-state: paused; }
+@keyframes ytlg-lb { 0%,100% { transform: scaleY(.55); } 50% { transform: scaleY(1); } }
+.ytlg-brand { display: flex; flex-direction: column; min-width: 0; }
+.ytlg-brand-t { font-weight: 800; font-size: 19px; letter-spacing: -.03em; line-height: 1.1; }
+.ytlg-brand-s { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--t3); }
+.ytlg-sb-toggle { margin-left: auto !important; }
+.ytlg-fade { transition: opacity .35s ease, transform .6s var(--spring); }
+html.ytlg-rail #ytlg-sb .ytlg-fade { opacity: 0; transform: translateX(-10px); pointer-events: none; position: absolute; visibility: hidden; }
+.ytlg-liked { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; flex: none; padding: 10px; border-radius: 24px; margin-bottom: 14px; overflow: hidden; background: linear-gradient(135deg, #be185d 0%, #7c3aed 55%, #4338ca 100%); box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.6), inset 0 -16px 30px -18px rgba(0,0,0,.6), 0 16px 32px -16px rgba(124,58,237,.9); transition: transform .7s var(--spring), box-shadow .4s; }
+.ytlg-liked:hover { transform: translateY(-2px) scale(1.015); }
+.ytlg-liked.on { box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.7), 0 0 0 2px rgba(255,255,255,.6), 0 16px 36px -12px rgba(190,24,93,.9); }
+.ytlg-liked::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, rgba(255,255,255,0) 35%, rgba(255,255,255,.32) 50%, rgba(255,255,255,0) 65%); transform: translateX(-120%); transition: transform 1s var(--ease); pointer-events: none; }
+.ytlg-liked:hover::after { transform: translateX(120%); }
+.ytlg-liked-hit { display: flex !important; align-items: center; gap: 12px; flex: 1; min-width: 0; border-radius: 16px; transition: transform .5s var(--jelly); }
+.ytlg-liked-hit:active { transform: scale(.97); }
+.ytlg-liked-ic { width: 48px; height: 48px; flex: none; border-radius: 15px; display: grid; place-items: center; background: rgba(255,255,255,.2); box-shadow: inset 1px 1px 0 rgba(255,255,255,.55), inset -1px -1px 0 rgba(255,255,255,.15); }
+.ytlg-liked-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ytlg-liked-t b { font-size: 15px; font-weight: 700; }
+.ytlg-liked-t small { font-size: 12px; color: rgba(255,255,255,.92); }
+.ytlg-liked-play { position: relative; z-index: 1; width: 42px; height: 42px; flex: none; border-radius: 50%; display: grid !important; place-items: center; background: #fff !important; color: #4338ca !important; box-shadow: inset 0 -2px 5px rgba(0,0,0,.12), 0 6px 16px -6px rgba(0,0,0,.6); transition: transform .6s var(--jelly); }
+.ytlg-liked-play:hover { transform: scale(1.1); }
+.ytlg-liked-play:active { transform: scale(.86); }
+html.ytlg-rail .ytlg-liked { width: 52px; height: 52px; padding: 2px; justify-content: center; border-radius: 18px; }
+.ytlg-seg { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); flex: none; padding: 4px; border-radius: 999px; background: rgba(0,0,0,.26); box-shadow: inset 0 1px 3px rgba(0,0,0,.4), inset 0 -1px 0 rgba(255,255,255,.08); margin-bottom: 10px; }
+.ytlg-seg-ind { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 3); border-radius: 999px; background: linear-gradient(180deg, rgba(255,255,255,.3), rgba(255,255,255,.1)); box-shadow: inset 1px 1px 0 rgba(255,255,255,.55), inset -1px -1px 0 rgba(255,255,255,.15), 0 4px 12px -6px rgba(0,0,0,.6); transition: transform .7s var(--spring); }
+.ytlg-seg-b { position: relative; z-index: 1; height: 40px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--t2); display: flex !important; align-items: center; justify-content: center !important; transition: color .3s; }
+.ytlg-seg-b:hover, .ytlg-seg-b.on { color: #fff; }
+.ytlg-sb-cap { display: flex; align-items: center; justify-content: space-between; padding: 2px 8px 8px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--t3); flex: none; }
+/* padding/negative margin on top and bottom: the indicator pill uses an elastic curve that overshoots the
+   target by a few px, and with overflow without slack it (and the glow) was clipped when going to the 1st playlist */
+.ytlg-sb-l { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; margin: -10px -4px -10px; padding: 10px 4px; }
+.ytlg-sb-l::-webkit-scrollbar { display: none; }
+/* playlist highlight: glass capsule with three layers. The "water" (.ind-fill, a large disc clipped
+   by the capsule) is what fills and empties on switch; the relief (.ind-rim) goes on top. All animated only with
+   transform/opacity (Web Animations), which runs on the compositor and does not stall while YouTube loads the page. */
+.ytlg-sb-ind, .ytlg-sb-ghost { position: absolute; left: 4px; right: 4px; top: 0; height: 60px; border-radius: 20px; transition: translate .75s var(--spring), opacity .35s; pointer-events: none; }
+.ytlg-sb-ind.off { opacity: 0; }
+.ytlg-sb-ghost { opacity: 0; transition: none; display: none; contain: layout style; }
+.ytlg-sb-ghost.on { display: block; }
+.ytlg-sb-ghost.up { z-index: 2; }
+.ytlg-sb-ind > span, .ytlg-sb-ghost > span { position: absolute; inset: 0; border-radius: inherit; }
+.ytlg-sb-ind .ind-clip, .ytlg-sb-ghost .ind-clip { overflow: hidden; }
+/* 320 px disc: at scale 1 it covers the whole capsule; the lighter edge (the meniscus) only shows while it grows or shrinks */
+.ytlg-sb-ind .ind-fill, .ytlg-sb-ghost .ind-fill { position: absolute; left: 50%; top: 50%; width: 320px; height: 320px; margin: -160px 0 0 -160px; border-radius: 50%; background: radial-gradient(circle closest-side, rgba(255,255,255,.1) 0, rgba(255,255,255,.11) 84%, rgba(255,255,255,.24) 93%, rgba(255,255,255,.13) 100%); }
+.ytlg-sb-ind .ind-rim, .ytlg-sb-ghost .ind-rim { background: linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,0) 70%); }
+.ytlg-sb-ind .ind-ring { inset: -1px; border-radius: 21px; border: 1.5px solid rgba(255,255,255,.4); opacity: 0; }
+/* liquid glass that lights up on the capsule while it becomes a ball: the same material as the theme (specular highlight at top
+   left, caustic at the bottom, pink/blue iridescent border) and a light lens that refracts the text underneath.
+   Only exists during the switch (the ghost capsule stays at display:none, idle). */
+.ytlg-sb-ghost .ind-glass { opacity: 0; isolation: isolate;
+  background: radial-gradient(70% 55% at 62% 92%, rgba(255,255,255,.34), rgba(255,255,255,0) 72%), radial-gradient(120% 100% at 30% 18%, rgba(255,255,255,.18), rgba(255,255,255,.03) 52%, rgba(255,255,255,.06) 100%);
+  -webkit-backdrop-filter: blur(1.5px) saturate(190%) brightness(1.2); backdrop-filter: blur(1.5px) saturate(190%) brightness(1.2);
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.85), inset -1px -1px 0 -.5px rgba(255,255,255,.35), inset 0 0 8px rgba(255,255,255,.1), inset 0 -8px 12px -8px rgba(255,255,255,.55), 0 8px 16px -7px rgba(0,0,0,.6), 0 1px 3px rgba(0,0,0,.25); }
+.ytlg-sb-ghost .ind-glass::before { content: ""; position: absolute; left: 17%; top: 12%; width: 40%; height: 24%; border-radius: 50%; transform: rotate(-28deg); background: radial-gradient(closest-side, rgba(255,255,255,.95), rgba(255,255,255,0)); }
+.ytlg-sb-ghost .ind-glass::after { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.25px; background: linear-gradient(135deg, rgba(255,255,255,.8), rgba(255,255,255,.08) 30%, rgba(255,255,255,0) 50%, rgba(140,190,255,.3) 74%, rgba(255,170,220,.55) 100%); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+/* during the switch the capsule jumps straight to the destination (the water makes the trip) */
+.ytlg-sb-ind.jump { transition: opacity .25s !important; }
+.ytlg-sb-row { position: relative; z-index: 1; margin-bottom: 2px; animation: ytlg-sl .6s var(--spring) backwards; }
+.ytlg-sb-i { display: flex !important; align-items: center; gap: 12px; width: 100%; height: 60px; padding: 0 54px 0 8px !important; border-radius: 20px; transition: background .25s, transform .5s var(--jelly); }
+.ytlg-sb-i:hover { background: rgba(255,255,255,.06) !important; }
+.ytlg-sb-i:active { transform: scale(.97); }
+.ytlg-sb-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ytlg-sb-t b { font-size: 14px; font-weight: 600; }
+.ytlg-sb-t small { font-size: 12px; color: var(--t3); }
+.ytlg-sb-play { position: absolute !important; right: 8px; top: 50%; width: 40px; height: 40px; margin-top: -20px !important; border-radius: 50%; display: grid !important; place-items: center; opacity: 0; transform: scale(.55); transition: opacity .25s, transform .6s var(--jelly); }
+.ytlg-sb-row:hover .ytlg-sb-play, .ytlg-sb-row:focus-within .ytlg-sb-play { opacity: 1; transform: none; }
+.ytlg-sb-play:active { transform: scale(.85); }
+@keyframes ytlg-sl { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+html.ytlg-rail .ytlg-sb-i { justify-content: center; padding: 0 !important; }
+html.ytlg-rail .ytlg-sb-play { display: none !important; }
+.ytlg-sb-foot { display: flex; align-items: center; gap: 10px; flex: none; padding: 10px 4px 0; margin-top: 8px; border-top: 1px solid rgba(255,255,255,.09); }
+.ytlg-sb-me { flex: 1; min-width: 0; display: flex !important; align-items: center; gap: 10px; border-radius: 14px; }
+.ytlg-sb-me-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ytlg-sb-me-t b { font-size: 14px; font-weight: 600; }
+.ytlg-sb-me-t small { font-size: 12px; color: var(--t3); }
+html.ytlg-rail .ytlg-sb-foot { justify-content: center; padding-left: 0; padding-right: 0; }
+.ytlg-avatar { width: 40px; height: 40px; flex: none; border-radius: 50%; overflow: hidden; display: grid; place-items: center; font-weight: 800; font-size: 15px; background: linear-gradient(145deg, #7dd3fc, #c4b5fd); color: #0b0b12; box-shadow: inset 1px 1px 0 rgba(255,255,255,.7), 0 0 0 2px rgba(255,255,255,.22), 0 8px 20px -8px rgba(0,0,0,.6); }
+.ytlg-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* generated covers (playlists without an image) */
+.ytlg-cv { position: relative; display: block; flex: none; border-radius: 13px; overflow: hidden; width: 44px; height: 44px; background-size: cover; background-position: center; }
+.ytlg-cv::before { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: 1; pointer-events: none; mix-blend-mode: soft-light; }
+.ytlg-cv::after { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: 2; pointer-events: none; background: radial-gradient(circle at 22% 8%, rgba(255,255,255,.34), rgba(255,255,255,0) 44%), linear-gradient(155deg, rgba(255,255,255,.18), rgba(255,255,255,0) 36%), radial-gradient(120% 80% at 50% 120%, rgba(0,0,0,.35), rgba(0,0,0,0) 60%); box-shadow: inset 1px 1px 0 rgba(255,255,255,.28), inset 0 0 0 1px rgba(255,255,255,.1); }
+.ytlg-cv.v0::before { background: repeating-radial-gradient(circle at 70% 30%, rgba(255,255,255,.28) 0 1px, rgba(255,255,255,0) 1px 9px); }
+.ytlg-cv.v1::before { background: radial-gradient(circle at 60% 42%, rgba(255,255,255,0) 0 18%, rgba(255,255,255,.6) 18.6% 19.6%, rgba(255,255,255,0) 20.2% 100%), repeating-conic-gradient(from 0deg at 60% 42%, rgba(255,255,255,.12) 0 3deg, rgba(255,255,255,0) 3deg 12deg); }
+.ytlg-cv.v2::before { background: repeating-linear-gradient(180deg, rgba(0,0,0,.32) 0 2px, rgba(0,0,0,0) 2px 7px); -webkit-mask-image: linear-gradient(180deg, transparent 56%, #000 57%); mask-image: linear-gradient(180deg, transparent 56%, #000 57%); }
+.ytlg-cv.v3::before { background: radial-gradient(rgba(255,255,255,.45) 1px, rgba(255,255,255,0) 1.6px) 0 0/10px 10px; -webkit-mask-image: linear-gradient(135deg, #000, transparent 72%); mask-image: linear-gradient(135deg, #000, transparent 72%); }
+.ytlg-cv.img::before { display: none; }
+.ytlg-cv.round { border-radius: 50%; }
+
+/* ---------- content ---------- */
+html.ytlg #content-wrapper.ytmusic-browse-response,
+html.ytlg ytmusic-browse-response #content-wrapper { margin-left: calc(var(--sbw) + 20px) !important; padding-right: 40px !important; transition: margin-left .85s var(--spring); }
+html.ytlg ytmusic-section-list-renderer #contents { max-width: none !important; }
+html.ytlg ytmusic-browse-response:not([ytlg-home]) ytmusic-section-list-renderer { padding-top: 16px !important; }
+
+/* chips */
+html.ytlg ytmusic-chip-cloud-renderer { margin: 4px 0 34px !important; padding: 0 !important; height: auto !important; }
+html.ytlg ytmusic-chip-cloud-renderer #chips { display: flex !important; gap: 10px !important; flex-wrap: nowrap !important; overflow: hidden !important; padding: 6px 4px 14px !important; margin: -6px -4px -14px !important; }
+html.ytlg ytmusic-chip-cloud-chip-renderer { flex: none !important; height: auto !important; }
+html.ytlg ytmusic-chip-cloud-renderer .ytmusic-chip-cloud-renderer.scroll-button,
+html.ytlg ytmusic-chip-cloud-renderer #scroll-container + *,
+html.ytlg ytmusic-chip-cloud-renderer tp-yt-paper-icon-button,
+html.ytlg ytmusic-chip-cloud-renderer #left-arrow,
+html.ytlg ytmusic-chip-cloud-renderer #right-arrow { display: none !important; }
+html.ytlg ytmusic-chip-cloud-renderer #scroll-container,
+html.ytlg ytmusic-chip-cloud-renderer .scroll-container { overflow: visible !important; }
+html.ytlg ytmusic-chip-cloud-chip-renderer { margin: 0 !important; }
+html.ytlg ytmusic-chip-cloud-chip-renderer .gradient-box { background: none !important; padding: 0 !important; border-radius: 999px !important; }
+html.ytlg ytmusic-chip-cloud-chip-renderer a {
+  position: relative; display: inline-flex !important; align-items: center; gap: 9px; height: 42px !important; padding: 0 18px 0 14px !important; border-radius: 999px !important; border: 0 !important;
+  font-size: 14px !important; font-weight: 600 !important; color: var(--t2) !important;
+  background: linear-gradient(180deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,.07) 46%, rgba(255,255,255,.03) 100%), rgba(22,22,32,.32) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(180%); backdrop-filter: blur(16px) saturate(180%);
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.7), inset -1px -1px 0 -.5px rgba(255,255,255,.28), inset 0 0 12px rgba(255,255,255,.08), inset 0 -8px 14px -10px rgba(255,255,255,.35), 0 8px 22px -10px rgba(0,0,0,.65), 0 1px 3px rgba(0,0,0,.25) !important;
+  transition: transform .6s var(--jelly), color .3s, box-shadow .4s;
+}
+html.ytlg ytmusic-chip-cloud-chip-renderer a::before { content: ""; width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--ytlg-chip, #22d3ee); color: var(--ytlg-chip, #22d3ee); box-shadow: 0 0 10px currentColor; }
+html.ytlg ytmusic-chip-cloud-chip-renderer a:has(yt-icon)::before { display: none; }
+html.ytlg ytmusic-chip-cloud-chip-renderer:nth-child(6n+1) { --ytlg-chip: #22d3ee; }
+html.ytlg ytmusic-chip-cloud-chip-renderer:nth-child(6n+2) { --ytlg-chip: #60a5fa; }
+html.ytlg ytmusic-chip-cloud-chip-renderer:nth-child(6n+3) { --ytlg-chip: #a3e635; }
+html.ytlg ytmusic-chip-cloud-chip-renderer:nth-child(6n+4) { --ytlg-chip: #fbbf24; }
+html.ytlg ytmusic-chip-cloud-chip-renderer:nth-child(6n+5) { --ytlg-chip: #f472b6; }
+html.ytlg ytmusic-chip-cloud-chip-renderer:nth-child(6n+6) { --ytlg-chip: #fb7185; }
+html.ytlg ytmusic-chip-cloud-chip-renderer a:hover { transform: translateY(-2px); color: #fff !important; }
+html.ytlg ytmusic-chip-cloud-chip-renderer a:active { transform: scale(.92); transition-duration: .12s; }
+html.ytlg ytmusic-chip-cloud-chip-renderer[is-selected] a,
+html.ytlg ytmusic-chip-cloud-chip-renderer a[aria-selected="true"] { color: #0b0b12 !important; background: linear-gradient(180deg, #ffffff, #e9e9ef) !important; box-shadow: inset 0 1px 0 #fff, inset 0 -2px 5px rgba(0,0,0,.1), 0 10px 26px -10px color-mix(in oklab, var(--a1) 90%, transparent) !important; }
+html.ytlg ytmusic-chip-cloud-chip-renderer[is-selected] a::before,
+html.ytlg ytmusic-chip-cloud-chip-renderer a[aria-selected="true"]::before { box-shadow: none; }
+html.ytlg ytmusic-chip-cloud-chip-renderer yt-formatted-string { color: inherit !important; font: inherit !important; }
+
+/* shelves */
+html.ytlg ytmusic-carousel-shelf-renderer,
+html.ytlg ytmusic-shelf-renderer,
+html.ytlg ytmusic-grid-renderer { margin-bottom: 50px !important; border: 0 !important; }
+html.ytlg ytmusic-carousel-shelf-basic-header-renderer .image { display: none !important; }
+html.ytlg ytmusic-carousel-shelf-basic-header-renderer .strapline { margin: 0 0 4px !important; font-size: 13px !important; font-weight: 600 !important; color: var(--t2) !important; letter-spacing: .02em !important; text-transform: none !important; }
+html.ytlg ytmusic-carousel-shelf-basic-header-renderer .title,
+html.ytlg ytmusic-carousel-shelf-basic-header-renderer .title a,
+html.ytlg ytmusic-shelf-renderer > h2 .title,
+html.ytlg ytmusic-shelf-renderer > #header .title,
+html.ytlg ytmusic-grid-renderer > #header .title { font-size: 30px !important; font-weight: 800 !important; letter-spacing: -.035em !important; color: #f5f5f7 !important; line-height: 1.15 !important; }
+html.ytlg ytmusic-carousel-shelf-renderer .header-group { margin-bottom: 18px !important; }
+/* on home, YouTube's background image gives way to the hero */
+html.ytlg-home ytmusic-fullbleed-thumbnail-renderer { display: none !important; }
+html.ytlg-scrolled #ytlg-top .ytlg-lg,
+html.ytlg-scrolled ytmusic-search-box .search-box { background-color: rgba(12,12,20,.44) !important; }
+/* YouTube centers the shelf; the mockup aligns everything to the left */
+html.ytlg ytmusic-carousel-shelf-renderer #header-group,
+html.ytlg ytmusic-carousel-shelf-renderer ul#items { margin-left: 0 !important; }
+#ytlg-hero .hero-shade { -webkit-mask-image: linear-gradient(180deg, #000 60%, transparent); mask-image: linear-gradient(180deg, #000 60%, transparent); }
+html.ytlg ytmusic-carousel-shelf-renderer #ytmusic-carousel #items { padding-top: 22px !important; margin-top: -22px !important; padding-bottom: 14px !important; }
+/* arrows and "more" button become glass */
+html.ytlg ytmusic-carousel-shelf-renderer .button-group yt-icon-button {
+  width: 44px !important; height: 44px !important; border-radius: 50% !important; padding: 0 !important; border: 0 !important; margin-left: 4px;
+  background: linear-gradient(180deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,.07) 46%, rgba(255,255,255,.03) 100%), rgba(22,22,32,.32) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(180%); backdrop-filter: blur(16px) saturate(180%);
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.7), inset -1px -1px 0 -.5px rgba(255,255,255,.28), 0 8px 22px -10px rgba(0,0,0,.65) !important;
+  transition: transform .6s var(--jelly);
+}
+html.ytlg ytmusic-carousel-shelf-renderer .button-group yt-icon-button:hover { transform: scale(1.06); }
+html.ytlg ytmusic-carousel-shelf-renderer .button-group yt-icon-button[disabled] { opacity: .4; }
+html.ytlg ytmusic-carousel-shelf-renderer .button-group yt-icon-button #button { width: 44px !important; height: 44px !important; padding: 13px !important; color: #fff !important; }
+html.ytlg #more-content-button button,
+html.ytlg ytmusic-carousel-shelf-basic-header-renderer yt-button-shape button {
+  height: 44px !important; padding: 0 20px !important; border-radius: 999px !important; border: 0 !important; color: #fff !important; font-weight: 600 !important;
+  background: linear-gradient(180deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,.07) 46%, rgba(255,255,255,.03) 100%), rgba(22,22,32,.32) !important;
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.7), inset -1px -1px 0 -.5px rgba(255,255,255,.28), 0 8px 22px -10px rgba(0,0,0,.65) !important;
+}
+
+/* Explore and Library: YouTube centers these blocks; the mockup aligns left */
+html.ytlg ytmusic-browse-response ytmusic-grid-renderer,
+html.ytlg ytmusic-browse-response ytmusic-shelf-renderer,
+html.ytlg ytmusic-browse-response ytmusic-side-aligned-item-renderer,
+html.ytlg ytmusic-tabs .tab-container { margin-left: 0 !important; }
+
+/* Explore blocks (New releases, Charts...) and moods: glass with a color orb, like the mockup's .mood */
+html.ytlg ytmusic-navigation-button-renderer { --ytlg-orb: var(--ytmusic-navigation-button-left-stripe-color, #a78bfa); }
+html.ytlg ytmusic-grid-renderer ytmusic-navigation-button-renderer:nth-child(4n+1) { --ytlg-orb: #f472b6; }
+html.ytlg ytmusic-grid-renderer ytmusic-navigation-button-renderer:nth-child(4n+2) { --ytlg-orb: #22d3ee; }
+html.ytlg ytmusic-grid-renderer ytmusic-navigation-button-renderer:nth-child(4n+3) { --ytlg-orb: #fbbf24; }
+html.ytlg ytmusic-grid-renderer ytmusic-navigation-button-renderer:nth-child(4n+4) { --ytlg-orb: #a78bfa; }
+html.ytlg ytmusic-navigation-button-renderer button {
+  position: relative; overflow: hidden; isolation: isolate; border: 0 !important; border-radius: 22px !important; color: #fff !important;
+  background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.04) 46%, rgba(255,255,255,.08)), rgba(22,22,32,.3) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.6), inset -1px -1px 0 -.5px rgba(255,255,255,.2), 0 14px 30px -16px rgba(0,0,0,.75) !important;
+  font-weight: 700 !important; transition: transform .7s var(--jelly);
+}
+html.ytlg ytmusic-navigation-button-renderer[button-style="STYLE_SOLID"] button::before { width: 70px !important; height: 70px !important; right: -18px !important; top: -22px !important; opacity: .7 !important; }
+html.ytlg ytmusic-navigation-button-renderer button::before { content: ""; position: absolute; right: -20px; top: -26px; width: 110px; height: 110px; border-radius: 50%; filter: blur(16px); opacity: .8; z-index: -1; background: var(--ytlg-orb); transition: transform .9s var(--spring); }
+html.ytlg ytmusic-navigation-button-renderer button:hover { transform: translateY(-4px) scale(1.025); }
+html.ytlg ytmusic-navigation-button-renderer button:hover::before { transform: translate(-14px,12px) scale(1.25); }
+html.ytlg ytmusic-navigation-button-renderer button:active { transform: scale(.95); transition-duration: .12s; }
+html.ytlg ytmusic-navigation-button-renderer[button-style="STYLE_ICON"] button { border-radius: 26px !important; height: auto !important; min-height: 104px; line-height: 1.1 !important; padding: 16px 18px !important; font-size: 19px !important; font-weight: 800 !important; letter-spacing: -.02em; }
+html.ytlg ytmusic-navigation-button-renderer[button-style="STYLE_ICON"] yt-icon { color: #fff !important; filter: drop-shadow(0 0 8px var(--ytlg-orb)); }
+html.ytlg ytmusic-navigation-button-renderer[button-style="STYLE_SOLID"] button { height: 56px !important; font-size: 15px !important; }
+
+/* Library tabs become a pill segment */
+html.ytlg ytmusic-tabs { border: 0 !important; box-shadow: none !important; background: none !important; margin: 4px 0 6px !important; }
+html.ytlg ytmusic-tabs .tab-container { display: inline-flex !important; gap: 4px; padding: 4px; border-radius: 999px; border: 0 !important; background: rgba(0,0,0,.26); box-shadow: inset 0 1px 3px rgba(0,0,0,.4), inset 0 -1px 0 rgba(255,255,255,.08); width: auto !important; }
+html.ytlg ytmusic-tabs .tab { height: 40px; padding: 0 22px !important; margin: 0 !important; border: 0 !important; border-radius: 999px; display: inline-flex !important; align-items: center; font-size: 14px !important; font-weight: 600 !important; letter-spacing: 0 !important; text-transform: none !important; color: var(--t2) !important; transition: color .3s, background .3s; }
+html.ytlg ytmusic-tabs .tab:hover { color: #fff !important; }
+html.ytlg ytmusic-tabs .tab.selected { color: #fff !important; background: linear-gradient(180deg, rgba(255,255,255,.3), rgba(255,255,255,.1)); box-shadow: inset 1px 1px 0 rgba(255,255,255,.55), inset -1px -1px 0 rgba(255,255,255,.15), 0 4px 12px -6px rgba(0,0,0,.6); }
+/* "Recent activity" filter and other dropdown menus */
+html.ytlg ytmusic-sort-filter-button-renderer yt-formatted-string#title,
+html.ytlg ytmusic-sort-filter-button-renderer .title { color: #fff !important; }
+html.ytlg ytmusic-sort-filter-button-renderer #container,
+html.ytlg ytmusic-sort-filter-button-renderer > div { border-radius: 999px !important; border: 0 !important; background: linear-gradient(180deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,.07) 46%, rgba(255,255,255,.03) 100%), rgba(22,22,32,.32) !important; box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.7), inset -1px -1px 0 -.5px rgba(255,255,255,.28), 0 8px 22px -10px rgba(0,0,0,.65) !important; }
+/* history button next to the search */
+html.ytlg ytmusic-nav-bar #right-content yt-icon-button:not(ytmusic-settings-button *) { width: 44px !important; height: 44px !important; border-radius: 50% !important; margin-right: 6px; background: linear-gradient(180deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,.07) 46%, rgba(255,255,255,.03) 100%), rgba(22,22,32,.32) !important; -webkit-backdrop-filter: blur(16px) saturate(180%); backdrop-filter: blur(16px) saturate(180%); box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.7), inset -1px -1px 0 -.5px rgba(255,255,255,.28), 0 8px 22px -10px rgba(0,0,0,.65) !important; }
+html.ytlg ytmusic-nav-bar #right-content yt-icon-button:not(ytmusic-settings-button *) #button { padding: 10px !important; width: 44px !important; height: 44px !important; color: #fff !important; }
+#ytlg-top .ytlg-top-r { justify-self: end; height: 1px; }
+
+/* cards */
+html.ytlg ytmusic-two-row-item-renderer { transition: transform .8s var(--spring); }
+/* only rises on hover (no growing), so it does not go past the carousel edge */
+html.ytlg ytmusic-two-row-item-renderer:hover { transform: translateY(-6px); transition: transform .35s var(--ease); }
+html.ytlg ytmusic-two-row-item-renderer:active { transform: scale(.97); transition: transform .2s var(--ease); }
+html.ytlg ytmusic-two-row-item-renderer .image-wrapper { border-radius: 24px !important; overflow: hidden !important; box-shadow: 0 20px 40px -20px rgba(0,0,0,.9); margin-bottom: 10px; }
+html.ytlg ytmusic-two-row-item-renderer .image-wrapper::after { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: 2; pointer-events: none; background: radial-gradient(circle at 22% 8%, rgba(255,255,255,.2), rgba(255,255,255,0) 44%), linear-gradient(155deg, rgba(255,255,255,.14), rgba(255,255,255,0) 36%); box-shadow: inset 1px 1px 0 rgba(255,255,255,.28), inset 0 0 0 1px rgba(255,255,255,.1); }
+html.ytlg ytmusic-two-row-item-renderer ytmusic-thumbnail-renderer,
+html.ytlg ytmusic-two-row-item-renderer yt-img-shadow,
+html.ytlg ytmusic-two-row-item-renderer img { border-radius: 24px !important; }
+html.ytlg ytmusic-two-row-item-renderer[has-circle-cropped-thumbnail] .image-wrapper,
+html.ytlg ytmusic-two-row-item-renderer[has-circle-cropped-thumbnail] img { border-radius: 50% !important; }
+html.ytlg ytmusic-two-row-item-renderer ytmusic-background-overlay-renderer { background: linear-gradient(180deg, rgba(0,0,0,0) 50%, rgba(0,0,0,.35)) !important; }
+/* card play button: glass in the bottom right corner */
+html.ytlg ytmusic-two-row-item-renderer ytmusic-item-thumbnail-overlay-renderer #content { justify-content: flex-end !important; align-items: flex-end !important; padding: 10px !important; }
+html.ytlg ytmusic-two-row-item-renderer ytmusic-item-thumbnail-overlay-renderer #play-button {
+  width: 46px !important; height: 46px !important; border-radius: 50% !important;
+  --ytmusic-play-button-background-color: transparent !important;
+  background: linear-gradient(180deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,.07) 46%, rgba(255,255,255,.03) 100%), rgba(22,22,32,.32) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(180%); backdrop-filter: blur(16px) saturate(180%);
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.7), inset -1px -1px 0 -.5px rgba(255,255,255,.28), 0 8px 22px -10px rgba(0,0,0,.65) !important;
+  transform: scale(.5); opacity: 0; transition: opacity .3s, transform .6s var(--jelly) !important;
+}
+html.ytlg ytmusic-two-row-item-renderer:hover ytmusic-item-thumbnail-overlay-renderer #play-button,
+html.ytlg ytmusic-two-row-item-renderer ytmusic-item-thumbnail-overlay-renderer #play-button[state="playing"],
+html.ytlg ytmusic-two-row-item-renderer ytmusic-item-thumbnail-overlay-renderer #play-button[state="paused"] { transform: none; opacity: 1; }
+html.ytlg ytmusic-two-row-item-renderer ytmusic-item-thumbnail-overlay-renderer #play-button .content-wrapper { width: 46px !important; height: 46px !important; }
+html.ytlg ytmusic-two-row-item-renderer ytmusic-item-thumbnail-overlay-renderer #play-button yt-icon { width: 22px !important; height: 22px !important; margin: 12px !important; color: #fff !important; }
+html.ytlg ytmusic-two-row-item-renderer .details { padding-top: 0 !important; }
+html.ytlg ytmusic-two-row-item-renderer .title { font-size: 14px !important; font-weight: 600 !important; line-height: 1.3 !important; color: #f5f5f7 !important; }
+html.ytlg ytmusic-two-row-item-renderer .subtitle,
+html.ytlg ytmusic-two-row-item-renderer .subtitle a { font-size: 13px !important; color: var(--t3) !important; }
+
+/* song lists (quick picks, playlists, search) */
+html.ytlg ytmusic-responsive-list-item-renderer { border-radius: 22px !important; border: 0 !important; transition: background .3s, box-shadow .3s; }
+html.ytlg ytmusic-responsive-list-item-renderer:hover { background: rgba(255,255,255,.08) !important; }
+html.ytlg ytmusic-responsive-list-item-renderer[play-button-state="playing"],
+html.ytlg ytmusic-responsive-list-item-renderer[play-button-state="paused"] { background: rgba(255,255,255,.13) !important; box-shadow: inset 1px 1px 0 rgba(255,255,255,.2), 0 0 30px -14px color-mix(in oklab, var(--a1) 90%, transparent); }
+html.ytlg ytmusic-responsive-list-item-renderer .left-items,
+html.ytlg ytmusic-responsive-list-item-renderer .thumbnail,
+html.ytlg ytmusic-responsive-list-item-renderer ytmusic-thumbnail-renderer img { border-radius: 12px !important; }
+html.ytlg ytmusic-responsive-list-item-renderer .title,
+html.ytlg ytmusic-responsive-list-item-renderer .title a { font-weight: 600 !important; color: #f5f5f7 !important; }
+html.ytlg ytmusic-responsive-list-item-renderer .secondary-flex-columns,
+html.ytlg ytmusic-responsive-list-item-renderer .secondary-flex-columns a,
+html.ytlg ytmusic-responsive-list-item-renderer .fixed-columns { color: var(--t3) !important; }
+
+/* playlist/album header: large rounded cover */
+html.ytlg ytmusic-responsive-header-renderer ytmusic-thumbnail-renderer,
+html.ytlg ytmusic-responsive-header-renderer ytmusic-thumbnail-renderer img,
+html.ytlg ytmusic-detail-header-renderer ytmusic-thumbnail-renderer img { border-radius: 32px !important; box-shadow: 0 44px 80px -30px rgba(0,0,0,.95); }
+html.ytlg ytmusic-responsive-header-renderer h1 yt-formatted-string,
+html.ytlg ytmusic-responsive-header-renderer .title { font-weight: 900 !important; letter-spacing: -.05em !important; color: #fff !important; font-size: clamp(34px, 3.2vw, 52px) !important; line-height: 1 !important; text-shadow: 0 2px 18px rgba(0,0,0,.55), 0 8px 40px rgba(0,0,0,.35); }
+/* playlist/artist page background: the heavily blurred cover, like the mockup */
+html.ytlg ytmusic-fullbleed-thumbnail-renderer { filter: blur(46px) saturate(160%) brightness(.72); opacity: .95; transform: scale(1.15); }
+/* playlist/album track list in a glass panel */
+html.ytlg ytmusic-two-column-browse-results-renderer #secondary {
+  border-radius: 30px; padding: 8px 8px 12px !important; margin-top: 16px;
+  background: linear-gradient(180deg, rgba(255,255,255,.12) 0%, rgba(255,255,255,.03) 220px, rgba(255,255,255,0) 600px), rgba(14,14,22,.36);
+  -webkit-backdrop-filter: blur(24px) saturate(185%); backdrop-filter: blur(24px) saturate(185%);
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.6), inset -1px -1px 0 -.5px rgba(255,255,255,.24), 0 12px 34px -12px rgba(0,0,0,.6);
+}
+html.ytlg ytmusic-two-column-browse-results-renderer #secondary ytmusic-responsive-list-item-renderer { border-radius: 20px !important; }
+html.ytlg ytmusic-responsive-header-renderer .action-buttons ytmusic-play-button-renderer,
+html.ytlg ytmusic-responsive-header-renderer #play-button {
+  --ytmusic-play-button-background-color: #fff !important; --ytmusic-play-button-icon-color: #0b0b12 !important;
+  border-radius: 50%; box-shadow: inset 0 1px 0 #fff, inset 0 -3px 8px rgba(0,0,0,.12), 0 10px 28px -8px color-mix(in oklab, var(--a1) 90%, transparent);
+}
+html.ytlg ytmusic-responsive-header-renderer .action-buttons yt-button-shape button {
+  border: 0 !important; color: #fff !important;
+  background: linear-gradient(180deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,.07) 46%, rgba(255,255,255,.03) 100%), rgba(22,22,32,.32) !important;
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.7), inset -1px -1px 0 -.5px rgba(255,255,255,.28), 0 8px 22px -10px rgba(0,0,0,.65) !important;
+}
+
+/* ---------- pill player ---------- */
+html.ytlg ytmusic-player-bar {
+  position: fixed !important; z-index: 2200 !important;
+  left: calc((100% + var(--sbw) - 24px) / 2) !important; right: auto !important; bottom: 11px !important;
+  width: min(1000px, calc(100% - var(--sbw) - 40px)) !important; height: 78px !important;
+  transform: translateX(-50%) !important; border-radius: 40px !important;
+  display: grid !important; grid-template-columns: minmax(0, 330px) 1fr auto !important; align-items: center; column-gap: 10px;
+  padding: 0 14px 0 11px !important; overflow: visible !important;
+  background: linear-gradient(180deg, rgba(255,255,255,.15) 0%, rgba(255,255,255,.03) 40%, rgba(255,255,255,0) 64%, rgba(255,255,255,.05) 100%), rgba(14,14,22,.38) !important;
+  transition: left .85s var(--spring), width .85s var(--spring), opacity .35s !important;
+}
+html.ytlg ytmusic-player-bar::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; padding: 1.25px; background: linear-gradient(135deg, rgba(255,255,255,.72), rgba(255,255,255,.1) 22%, rgba(255,255,255,0) 46%, rgba(140,190,255,.16) 72%, rgba(255,170,220,.42) 100%); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+html.ytlg ytmusic-player-bar .middle-controls { grid-column: 1 !important; grid-row: 1 !important; width: auto !important; min-width: 0 !important; justify-content: flex-start !important; padding: 0 !important; gap: 6px; }
+html.ytlg ytmusic-player-bar #left-controls { grid-column: 2 !important; grid-row: 1 !important; width: auto !important; justify-self: center; display: flex; align-items: center; gap: 14px; padding: 0 !important; }
+html.ytlg ytmusic-player-bar #right-controls { grid-column: 3 !important; grid-row: 1 !important; width: auto !important; padding: 0 !important; display: flex; align-items: center; }
+html.ytlg ytmusic-player-bar .left-controls-buttons { display: flex; align-items: center; gap: 4px; height: auto !important; }
+html.ytlg ytmusic-player-bar .thumbnail-image-wrapper { position: relative; flex: none; width: 56px !important; height: 56px !important; margin: 0 2px 0 4px !important; }
+html.ytlg ytmusic-player-bar .thumbnail-image-wrapper::before { content: ""; position: absolute; inset: 4px; border-radius: 18px; background: var(--ytlg-art, var(--a1)) center/cover; filter: blur(14px) saturate(180%); opacity: .8; z-index: -1; }
+@keyframes ytlg-pulse { 0%,100% { opacity: .6; transform: scale(1); } 50% { opacity: 1; transform: scale(1.12); } }
+html.ytlg ytmusic-player-bar .thumbnail-image-wrapper img.image { width: 56px !important; height: 56px !important; max-height: none !important; object-fit: cover !important; border-radius: 18px !important; }
+html.ytlg ytmusic-player-bar .content-info-wrapper { min-width: 0 !important; flex: 1 1 auto !important; margin: 0 4px 0 8px !important; }
+html.ytlg ytmusic-player-bar .content-info-wrapper .title { font-size: 14px !important; font-weight: 600 !important; color: #fff !important; }
+html.ytlg ytmusic-player-bar .content-info-wrapper .subtitle,
+html.ytlg ytmusic-player-bar .content-info-wrapper .byline,
+html.ytlg ytmusic-player-bar .content-info-wrapper .byline a { font-size: 12px !important; color: var(--t3) !important; }
+html.ytlg ytmusic-player-bar .middle-controls-buttons { flex: none; display: flex; align-items: center; }
+html.ytlg ytmusic-player-bar yt-icon-button,
+html.ytlg ytmusic-player-bar .middle-controls-buttons button { color: var(--t2) !important; border-radius: 50% !important; transition: transform .6s var(--jelly), background .25s, color .25s; }
+html.ytlg ytmusic-player-bar yt-icon-button:hover,
+html.ytlg ytmusic-player-bar .middle-controls-buttons button:hover { color: #fff !important; background: rgba(255,255,255,.1) !important; transform: scale(1.06); }
+html.ytlg ytmusic-player-bar yt-icon-button:active { transform: scale(.86); transition-duration: .12s; }
+/* heart in place of the thumbs-up (the button is still YouTube's "like"); the "dislike" is removed, like the mockup */
+html.ytlg ytmusic-player-bar #like-button-renderer > *:not(.like-button-wrapper):not(:first-child),
+html.ytlg ytmusic-player-bar #like-button-renderer .dislike { display: none !important; }
+html.ytlg ytmusic-player-bar #like-button-renderer { width: auto !important; }
+html.ytlg ytmusic-player-bar #like-button-renderer .like-button-wrapper button { position: relative; color: var(--t2) !important; }
+html.ytlg ytmusic-player-bar #like-button-renderer .like-button-wrapper button .ytSpecButtonShapeNextIcon,
+html.ytlg ytmusic-player-bar #like-button-renderer .like-button-wrapper button yt-icon { opacity: 0 !important; }
+html.ytlg ytmusic-player-bar #like-button-renderer .like-button-wrapper button::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M12 20s-7.5-4.6-9.2-9.1C1.7 7.8 3.6 4.5 7 4.5c2 0 3.4 1.1 5 3 1.6-1.9 3-3 5-3 3.4 0 5.3 3.3 4.2 6.4C19.5 15.4 12 20 12 20z'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M12 20s-7.5-4.6-9.2-9.1C1.7 7.8 3.6 4.5 7 4.5c2 0 3.4 1.1 5 3 1.6-1.9 3-3 5-3 3.4 0 5.3 3.3 4.2 6.4C19.5 15.4 12 20 12 20z'/%3E%3C/svg%3E") center/contain no-repeat;
+}
+html.ytlg ytmusic-player-bar #like-button-renderer[like-status="LIKE"] .like-button-wrapper button { color: #ff6b9a !important; }
+html.ytlg ytmusic-player-bar #like-button-renderer[like-status="LIKE"] .like-button-wrapper button::before {
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 20s-7.5-4.6-9.2-9.1C1.7 7.8 3.6 4.5 7 4.5c2 0 3.4 1.1 5 3 1.6-1.9 3-3 5-3 3.4 0 5.3 3.3 4.2 6.4C19.5 15.4 12 20 12 20z'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 20s-7.5-4.6-9.2-9.1C1.7 7.8 3.6 4.5 7 4.5c2 0 3.4 1.1 5 3 1.6-1.9 3-3 5-3 3.4 0 5.3 3.3 4.2 6.4C19.5 15.4 12 20 12 20z'/%3E%3C/svg%3E") center/contain no-repeat;
+  filter: drop-shadow(0 0 8px rgba(255,107,154,.7));
+}
+html.ytlg ytmusic-player-bar #play-pause-button {
+  width: 56px !important; height: 56px !important; border-radius: 50% !important; padding: 0 !important; color: #0b0b12 !important;
+  background: linear-gradient(180deg, #ffffff, #e9e9ef) !important;
+  box-shadow: inset 0 1px 0 #fff, inset 0 -3px 8px rgba(0,0,0,.12), 0 2px 4px rgba(0,0,0,.3), 0 10px 28px -8px color-mix(in oklab, var(--a1) 90%, transparent) !important;
+}
+html.ytlg ytmusic-player-bar #play-pause-button:hover { transform: scale(1.08); background: linear-gradient(180deg, #ffffff, #e9e9ef) !important; color: #0b0b12 !important; }
+html.ytlg ytmusic-player-bar #play-pause-button:active { transform: scale(.84); }
+html.ytlg ytmusic-player-bar #play-pause-button #button { width: 56px !important; height: 56px !important; padding: 14px !important; color: #0b0b12 !important; }
+html.ytlg ytmusic-player-bar #play-pause-button yt-icon { width: 28px !important; height: 28px !important; }
+html.ytlg ytmusic-player-bar .time-info { font-size: 12px !important; color: var(--t2) !important; font-variant-numeric: tabular-nums; min-width: 84px; text-align: center; margin: 0 4px !important; }
+html.ytlg ytmusic-player-bar #volume-slider { width: 104px !important; opacity: 1 !important; margin: 0 6px !important; }
+html.ytlg ytmusic-player-bar #volume-slider #sliderContainer,
+html.ytlg ytmusic-player-bar #volume-slider .bar-container { width: 88px !important; }
+/* #sliderContainer shrank (flex) to 72 px while the track stayed at 88: at 100% the knob stopped
+   16 px before the end of the bar */
+html.ytlg ytmusic-player-bar #volume-slider #sliderContainer { flex: none !important; }
+/* at volume 0 the paper-slider adds the "ring" class and pushes the track 6 px to the right (counting on shrinking the
+   width); with the fixed 88 px width the track went past the end and looked like it was growing */
+html.ytlg ytmusic-player-bar #volume-slider .bar-container { left: 0 !important; }
+html.ytlg ytmusic-player-bar .right-controls-buttons { display: flex; align-items: center; gap: 2px; }
+html.ytlg ytmusic-player-bar .volume { order: -1; }
+/* progress bar inside the pill */
+html.ytlg ytmusic-player-bar #progress-bar { position: absolute !important; left: 40px !important; right: 40px !important; width: auto !important; top: auto !important; bottom: 0 !important; height: 12px !important; margin: 0 !important; }
+html.ytlg ytmusic-player-bar #progress-bar #sliderContainer,
+html.ytlg ytmusic-player-bar #progress-bar .bar-container,
+html.ytlg ytmusic-player-bar #progress-bar #sliderBar { width: 100% !important; height: 12px !important; left: 0 !important; margin: 0 !important; }
+html.ytlg ytmusic-player-bar #progress-bar #progressContainer { top: 4px !important; }
+html.ytlg ytmusic-player-bar #progress-bar .slider-knob { top: -4px !important; transform: scale(0); transition: transform .55s var(--bounce); }
+html.ytlg ytmusic-player-bar #progress-bar:hover .slider-knob,
+html.ytlg ytmusic-player-bar #progress-bar[dragging] .slider-knob { transform: scale(1); }
+html.ytlg ytmusic-player-bar #progress-bar #progressContainer { height: 3px !important; border-radius: 4px !important; overflow: hidden; transition: height .35s var(--spring); }
+html.ytlg ytmusic-player-bar #progress-bar:hover #progressContainer { height: 5px !important; }
+html.ytlg ytmusic-player-bar #progress-bar #primaryProgress { background: linear-gradient(90deg, color-mix(in oklab, var(--a1) 55%, #fff), #ffffff) !important; box-shadow: 0 0 14px 1px color-mix(in oklab, var(--a1) 90%, transparent); }
+html.ytlg ytmusic-player-bar #progress-bar .slider-knob-inner { background: #fff !important; border: 0 !important; box-shadow: 0 0 0 5px rgba(255,255,255,.16), 0 0 16px color-mix(in oklab, var(--a1) 90%, transparent); }
+
+/* "now playing" screen */
+html.ytlg ytmusic-player-page {
+  background: rgba(10,10,16,.55) !important; -webkit-backdrop-filter: blur(50px) saturate(170%); backdrop-filter: blur(50px) saturate(170%);
+  border-radius: 42px !important; overflow: hidden;
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.45), inset 0 0 0 1px rgba(255,255,255,.08), 0 40px 120px -30px rgba(0,0,0,.85);
+}
+html.ytlg ytmusic-player-page #player,
+html.ytlg ytmusic-player-page #song-image img { border-radius: 34px !important; overflow: hidden; }
+html.ytlg ytmusic-player-page #side-panel { border-radius: 34px; background: rgba(255,255,255,.04); box-shadow: inset 1px 1px 0 rgba(255,255,255,.2); }
+
+/* YouTube menus and dialogs */
+html.ytlg ytmusic-menu-popup-renderer,
+html.ytlg ytmusic-multi-page-menu-renderer,
+html.ytlg tp-yt-paper-dialog { background: rgba(18,18,28,.86) !important; -webkit-backdrop-filter: blur(26px) saturate(180%); backdrop-filter: blur(26px) saturate(180%); border-radius: 24px !important; border: 0 !important; box-shadow: inset 1px 1px 0 rgba(255,255,255,.3), 0 24px 44px -18px rgba(0,0,0,.8) !important; overflow: hidden; }
+
+/* scrolling */
+html.ytlg ::-webkit-scrollbar { width: 10px; height: 10px; }
+html.ytlg ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.22); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+html.ytlg ::-webkit-scrollbar-track { background: transparent; }
+/* YouTube sets scrollbar-color, and with it Chromium ignores the ::-webkit-scrollbar styles (the gray Windows scrollbar
+   with arrows showed up): back to "auto" so the glass pill applies */
+html.ytlg, html.ytlg body, html.ytlg ytmusic-app { scrollbar-color: auto !important; scrollbar-width: auto !important; }
+html.ytlg ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+html.ytlg ::-webkit-scrollbar-corner { background: transparent; }
+/* smooth pill, no outline (the inner highlight showed as a white line inside the bar) */
+html.ytlg ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.2); box-shadow: none; border: 3px solid transparent; background-clip: padding-box; border-radius: 10px; }
+html.ytlg ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.34); background-clip: padding-box; }
+html.ytlg ::-webkit-scrollbar-thumb:active { background: rgba(255,255,255,.48); background-clip: padding-box; }
+/* main bar: hidden at the top (buttons) and at the player, only in the middle of the window */
+html.ytlg::-webkit-scrollbar-track { margin: 84px 0 116px; }
+
+/* ---------- hero (home) ---------- */
+#ytlg-hero { position: relative; height: 480px; overflow: hidden; margin-top: -80px; margin-bottom: 22px; }
+#ytlg-hero .hero-bg { position: absolute; inset: -40px 0 0 0; -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent); mask-image: linear-gradient(180deg, #000 55%, transparent); }
+#ytlg-hero .slide { position: absolute; inset: 0; opacity: 0; transform: scale(1.1); transition: opacity 1.3s ease, transform 3s var(--ease); background-size: cover; background-position: center; filter: blur(46px) saturate(160%); }
+#ytlg-hero .slide.on { opacity: .95; transform: scale(1); }
+#ytlg-hero .hero-orbs { position: absolute; inset: 0; pointer-events: none; }
+#ytlg-hero .hero-orbs span { position: absolute; border-radius: 50%; filter: blur(2px); background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.55), rgba(255,255,255,.06) 60%, rgba(255,255,255,0) 70%); animation: ytlg-orb 14s ease-in-out infinite alternate; }
+#ytlg-hero .hero-orbs span:nth-child(1) { width: 120px; height: 120px; left: 58%; top: 18%; }
+#ytlg-hero .hero-orbs span:nth-child(2) { width: 60px; height: 60px; left: 84%; top: 58%; animation-delay: -5s; }
+#ytlg-hero .hero-orbs span:nth-child(3) { width: 34px; height: 34px; left: 48%; top: 62%; animation-delay: -9s; }
+@keyframes ytlg-orb { to { transform: translate(-30px,24px) scale(1.15); } }
+#ytlg-hero .hero-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(7,7,11,.34) 0%, rgba(7,7,11,.56) 19%, rgba(7,7,11,.76) 30%, rgba(7,7,11,.44) 56%, rgba(7,7,11,0) 78%), linear-gradient(180deg, rgba(7,7,11,.35) 0%, rgba(7,7,11,0) 28%); }
+#ytlg-hero .hero-in { position: relative; z-index: 2; height: 100%; display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; padding: 0 48px 46px calc(var(--sbw) + 20px); transition: padding .85s var(--spring); }
+#ytlg-hero .hero-txt { max-width: 560px; min-width: 0; }
+#ytlg-hero .hero-txt > * { animation: ytlg-tx .9s var(--spring) backwards; }
+#ytlg-hero .hero-txt > *:nth-child(2) { animation-delay: .05s; }
+#ytlg-hero .hero-txt > *:nth-child(3) { animation-delay: .1s; }
+#ytlg-hero .hero-txt > *:nth-child(4) { animation-delay: .15s; }
+@keyframes ytlg-tx { from { opacity: 0; transform: translateY(18px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+#ytlg-hero .hero-eb { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: rgba(255,255,255,.88); }
+#ytlg-hero .hero-h { margin: 8px 0 12px; font-size: clamp(40px, 4.8vw, 68px); font-weight: 900; letter-spacing: -.05em; line-height: 1.02; text-shadow: 0 8px 40px rgba(0,0,0,.35); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-height: 2.04em; }
+#ytlg-hero .hero-p { margin: 0 0 24px; font-size: 16px; line-height: 1.5; color: rgba(255,255,255,.88); max-width: 470px; text-shadow: 0 1px 12px rgba(0,0,0,.5); }
+#ytlg-hero .btn-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#ytlg-hero .dots { display: flex; gap: 2px; margin-top: 22px; }
+#ytlg-hero .dotb { height: 24px; padding: 0 4px !important; display: grid !important; place-items: center; }
+#ytlg-hero .dot { display: block; width: 8px; height: 8px; border-radius: 99px; background: rgba(255,255,255,.4); transition: width .7s var(--spring), background .3s; }
+#ytlg-hero .dotb:hover .dot { background: rgba(255,255,255,.7); }
+#ytlg-hero .dotb.on .dot { width: 30px; background: #fff; }
+#ytlg-hero .stack { position: relative; width: 380px; height: 260px; flex: none; margin-bottom: 6px; }
+#ytlg-hero .stk { position: absolute; display: block; animation: ytlg-float 7s ease-in-out infinite; }
+#ytlg-hero .stk .ytlg-cv { width: 100%; height: 100%; border-radius: 28px; box-shadow: 0 34px 60px -22px rgba(0,0,0,.85); animation: ytlg-cvin .95s var(--spring) backwards; }
+#ytlg-hero .stk1 { left: 0; top: 70px; width: 160px; height: 160px; rotate: -11deg; animation-delay: -2s; }
+#ytlg-hero .stk2 { left: 100px; top: 0; width: 200px; height: 200px; z-index: 2; animation-delay: -5s; }
+#ytlg-hero .stk3 { left: 224px; top: 74px; width: 156px; height: 156px; rotate: 10deg; animation-delay: -3.5s; }
+#ytlg-hero .stk2 .ytlg-cv { animation-delay: .06s; }
+#ytlg-hero .stk3 .ytlg-cv { animation-delay: .12s; }
+@keyframes ytlg-float { 0%,100% { translate: 0 0; } 50% { translate: 0 -12px; } }
+@keyframes ytlg-cvin { from { opacity: 0; transform: scale(.7) rotate(-8deg); filter: blur(10px); } to { opacity: 1; transform: none; filter: none; } }
+@media (max-width: 1100px) { #ytlg-hero .stack { display: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  #ytlg-amb .b, #ytlg-hero .stk, #ytlg-hero .hero-orbs span, .ytlg-logo .lb { animation: none !important; }
+}
+
+/* ======================================================================
+   Round 2: layout fixes, queue/lyrics and performance
+   ====================================================================== */
+
+/* search: in a wide window YouTube positions the center absolutely and it goes off screen */
+html.ytlg ytmusic-nav-bar .center-content,
+html.ytlg ytmusic-nav-bar #right-content,
+html.ytlg ytmusic-search-box { position: static !important; transform: none !important; left: auto !important; right: auto !important; }
+
+/* original YouTube Music logo in the sidebar */
+.ytlg-ytlogo { display: flex; align-items: center; height: 40px; min-width: 0; flex: 1; padding-left: 6px; border-radius: 12px; overflow: hidden; }
+.ytlg-ytlogo img { height: 26px; width: auto; display: block; }
+html.ytlg-rail .ytlg-ytlogo { flex: none; width: 28px; padding-left: 2px; }
+html.ytlg-rail .ytlg-ytlogo img { max-width: none; }
+
+/* chips: scroll horizontally and the selected chip's glow is not clipped */
+html.ytlg ytmusic-chip-cloud-renderer { overflow: visible !important; }
+html.ytlg ytmusic-chip-cloud-renderer #chips { overflow-x: auto !important; overflow-y: hidden !important; padding: 10px 16px 24px !important; margin: -10px -16px -24px !important; scrollbar-width: none; }
+html.ytlg ytmusic-chip-cloud-renderer #chips::-webkit-scrollbar { display: none; }
+
+/* cards: room to rise and for the shadow inside the carousel */
+html.ytlg ytmusic-carousel-shelf-renderer #ytmusic-carousel #items { padding-bottom: 34px !important; margin-bottom: -20px !important; }
+
+/* list and queue thumbnails: shadow and play centered and the size of the cover */
+html.ytlg ytmusic-responsive-list-item-renderer .left-items,
+html.ytlg ytmusic-player-queue-item .left-items { position: relative; border-radius: 12px !important; overflow: hidden !important; }
+html.ytlg ytmusic-responsive-list-item-renderer ytmusic-item-thumbnail-overlay-renderer,
+html.ytlg ytmusic-player-queue-item ytmusic-item-thumbnail-overlay-renderer { position: absolute !important; inset: 0 !important; width: auto !important; height: auto !important; border-radius: inherit !important; }
+html.ytlg ytmusic-responsive-list-item-renderer ytmusic-item-thumbnail-overlay-renderer #background,
+html.ytlg ytmusic-player-queue-item ytmusic-item-thumbnail-overlay-renderer #background { inset: 0 !important; width: 100% !important; height: 100% !important; border-radius: inherit !important; }
+html.ytlg ytmusic-responsive-list-item-renderer ytmusic-item-thumbnail-overlay-renderer #content,
+html.ytlg ytmusic-player-queue-item ytmusic-item-thumbnail-overlay-renderer #content { inset: 0 !important; width: 100% !important; height: 100% !important; display: flex !important; align-items: center !important; justify-content: center !important; padding: 0 !important; }
+html.ytlg ytmusic-responsive-list-item-renderer ytmusic-item-thumbnail-overlay-renderer #play-button,
+html.ytlg ytmusic-player-queue-item ytmusic-item-thumbnail-overlay-renderer #play-button { position: static !important; margin: 0 !important; transform: none !important; }
+
+/* playlist/album header: the image fills the whole square, no gray frame */
+html.ytlg ytmusic-responsive-header-renderer ytmusic-thumbnail-renderer { background: none !important; border-radius: 28px !important; overflow: hidden !important; box-shadow: 0 30px 60px -28px rgba(0,0,0,.9) !important; }
+html.ytlg ytmusic-responsive-header-renderer ytmusic-thumbnail-renderer yt-img-shadow { background: none !important; width: 100% !important; height: 100% !important; }
+html.ytlg ytmusic-responsive-header-renderer ytmusic-thumbnail-renderer img { width: 100% !important; height: 100% !important; object-fit: cover !important; border-radius: 0 !important; box-shadow: none !important; }
+html.ytlg ytmusic-responsive-header-renderer h1 yt-formatted-string,
+html.ytlg ytmusic-responsive-header-renderer .title { text-shadow: 0 1px 2px rgba(0,0,0,.35) !important; }
+html.ytlg ytmusic-responsive-header-renderer .subtitle,
+html.ytlg ytmusic-responsive-header-renderer .second-subtitle,
+html.ytlg ytmusic-responsive-header-renderer .strapline { color: rgba(255,255,255,.82) !important; }
+html.ytlg ytmusic-fullbleed-thumbnail-renderer { filter: blur(46px) saturate(150%) brightness(.55) !important; }
+
+/* "now playing" screen: pill tabs */
+html.ytlg ytmusic-player-page tp-yt-paper-tabs { height: 48px !important; padding: 4px; margin: 4px 8px 10px; border-radius: 999px; background: rgba(0,0,0,.28); box-shadow: inset 0 1px 3px rgba(0,0,0,.4), inset 0 -1px 0 rgba(255,255,255,.08); border: 0 !important; }
+html.ytlg ytmusic-player-page tp-yt-paper-tabs #selectionBar { display: none !important; }
+html.ytlg ytmusic-player-page tp-yt-paper-tab { height: 40px !important; border-radius: 999px; font-size: 14px !important; font-weight: 600 !important; text-transform: none !important; letter-spacing: 0 !important; color: var(--t2) !important; transition: color .3s, background .3s; }
+html.ytlg ytmusic-player-page tp-yt-paper-tab:hover { color: #fff !important; }
+html.ytlg ytmusic-player-page tp-yt-paper-tab.iron-selected { color: #fff !important; background: linear-gradient(180deg, rgba(255,255,255,.3), rgba(255,255,255,.1)); box-shadow: inset 1px 1px 0 rgba(255,255,255,.55), inset -1px -1px 0 rgba(255,255,255,.15), 0 4px 12px -6px rgba(0,0,0,.6); }
+html.ytlg ytmusic-player-page tp-yt-paper-tab .tab-content { text-transform: none !important; }
+html.ytlg ytmusic-player-page #side-panel { padding: 6px !important; }
+
+/* queue (Up next): rounded rows, clickable as a whole */
+html.ytlg ytmusic-player-queue-item { cursor: pointer !important; border: 0 !important; border-radius: 18px !important; padding: 6px 8px !important; margin: 1px 4px !important; min-height: 60px; transition: background .2s; }
+html.ytlg ytmusic-player-queue-item * { cursor: inherit; }
+html.ytlg ytmusic-player-queue-item ytmusic-menu-renderer, html.ytlg ytmusic-player-queue-item ytmusic-menu-renderer * { cursor: pointer; }
+html.ytlg ytmusic-player-queue-item:hover { background: rgba(255,255,255,.07) !important; }
+html.ytlg ytmusic-player-queue-item[selected] { background: rgba(255,255,255,.12) !important; box-shadow: inset 1px 1px 0 rgba(255,255,255,.2), 0 0 30px -14px color-mix(in oklab, var(--a1) 90%, transparent); }
+html.ytlg ytmusic-player-queue-item .left-items { width: 44px !important; height: 44px !important; margin-right: 14px !important; flex: none; }
+html.ytlg ytmusic-player-queue-item .thumbnail, html.ytlg ytmusic-player-queue-item .thumbnail img { width: 44px !important; height: 44px !important; object-fit: cover; }
+html.ytlg ytmusic-player-queue-item .ytmusic-reorder-handle { display: none !important; }
+html.ytlg ytmusic-player-queue-item .song-title { font-size: 14px !important; font-weight: 600 !important; color: #fff !important; }
+html.ytlg ytmusic-player-queue-item[selected] .song-title { color: color-mix(in oklab, var(--a1) 45%, #fff) !important; }
+html.ytlg ytmusic-player-queue-item .byline, html.ytlg ytmusic-player-queue-item .byline * { font-size: 13px !important; color: var(--t3) !important; }
+html.ytlg ytmusic-player-queue-item .duration { font-size: 13px !important; color: var(--t3) !important; font-variant-numeric: tabular-nums; }
+html.ytlg ytmusic-player-queue-item ytmusic-item-thumbnail-overlay-renderer #play-button .content-wrapper,
+html.ytlg ytmusic-player-queue-item ytmusic-item-thumbnail-overlay-renderer #play-button yt-icon { width: 24px !important; height: 24px !important; margin: 0 !important; }
+html.ytlg ytmusic-player-queue #contents { padding: 0 2px; }
+html.ytlg ytmusic-queue-header-renderer { padding: 6px 10px 10px !important; }
+html.ytlg ytmusic-queue-header-renderer .title, html.ytlg ytmusic-queue-header-renderer yt-formatted-string { color: #fff !important; }
+
+/* autoplay: glass card and section title like the mockup */
+html.ytlg ytmusic-player-queue .autoplay { margin: 10px 6px !important; padding: 12px 16px !important; border-radius: 20px; border: 0 !important; background: linear-gradient(180deg, rgba(255,255,255,.1), rgba(255,255,255,.03)); box-shadow: inset 1px 1px 0 rgba(255,255,255,.25), inset -1px -1px 0 rgba(255,255,255,.06); }
+html.ytlg ytmusic-player-queue .autoplay .title { font-size: 12px !important; font-weight: 700 !important; letter-spacing: .09em !important; text-transform: uppercase !important; color: var(--t2) !important; }
+html.ytlg ytmusic-player-queue .autoplay iron-label.title { font-size: 14px !important; letter-spacing: 0 !important; text-transform: none !important; color: #fff !important; }
+html.ytlg ytmusic-player-queue .autoplay .subtitle, html.ytlg ytmusic-player-queue .autoplay .description { color: var(--t3) !important; font-size: 12px !important; }
+html.ytlg tp-yt-paper-toggle-button { --paper-toggle-button-checked-bar-color: var(--a1) !important; --paper-toggle-button-checked-button-color: #fff !important; --paper-toggle-button-checked-ink-color: var(--a1) !important; --paper-toggle-button-unchecked-bar-color: rgba(255,255,255,.3) !important; --paper-toggle-button-unchecked-button-color: #e5e5ea !important; }
+html.ytlg ytmusic-player-queue #steering-chips { margin: 6px 8px 14px !important; }
+
+/* lyrics: large, bold, with breathing room (like the mockup's lyric lines) */
+html.ytlg ytmusic-player-page ytmusic-description-shelf-renderer { padding: 18px 22px 24px !important; }
+html.ytlg ytmusic-player-page ytmusic-description-shelf-renderer .non-expandable,
+html.ytlg ytmusic-player-page ytmusic-description-shelf-renderer .description {
+  font-size: 22px !important; font-weight: 800 !important; letter-spacing: -.02em !important; line-height: 1.5 !important;
+  color: rgba(255,255,255,.86) !important; white-space: pre-line !important; text-wrap: pretty;
+}
+html.ytlg ytmusic-player-page ytmusic-description-shelf-renderer .footer { display: block; margin-top: 22px !important; font-size: 12px !important; color: var(--t3) !important; }
+html.ytlg ytmusic-player-page ytmusic-description-shelf-renderer .subheader-wrapper { display: none !important; }
+html.ytlg ytmusic-player-page #tab-renderer { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; }
+
+/* ---------- performance ----------
+   backdrop-filter only on large, fixed pieces (sidebar, top bar, search, player).
+   On repeated elements it becomes dozens of GPU layers and stalls scrolling. */
+html.ytlg ytmusic-chip-cloud-chip-renderer a,
+html.ytlg ytmusic-carousel-shelf-renderer .button-group yt-icon-button,
+html.ytlg ytmusic-two-row-item-renderer ytmusic-item-thumbnail-overlay-renderer #play-button,
+html.ytlg ytmusic-navigation-button-renderer button,
+html.ytlg ytmusic-two-column-browse-results-renderer #secondary,
+html.ytlg ytmusic-nav-bar #right-content yt-icon-button,
+html.ytlg ytmusic-sort-filter-button-renderer > div,
+.ytlg-sb-play, #ytlg-hero .ytlg-lg, .ytlg-glass { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html.ytlg ytmusic-chip-cloud-chip-renderer:not([is-selected]) a:not([aria-selected="true"]),
+html.ytlg ytmusic-carousel-shelf-renderer .button-group yt-icon-button,
+html.ytlg #more-content-button button { background: linear-gradient(180deg, rgba(255,255,255,.2) 0%, rgba(255,255,255,.06) 46%, rgba(255,255,255,.03) 100%), rgba(28,28,40,.6) !important; }
+html.ytlg ytmusic-navigation-button-renderer button { background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.04) 46%, rgba(255,255,255,.08)), rgba(24,24,36,.62) !important; }
+html.ytlg ytmusic-two-column-browse-results-renderer #secondary { background: linear-gradient(180deg, rgba(255,255,255,.08) 0%, rgba(255,255,255,.02) 260px, rgba(255,255,255,0) 600px), rgba(12,12,20,.55) !important; }
+html.ytlg ytmusic-player-page { -webkit-backdrop-filter: blur(24px) saturate(150%) !important; backdrop-filter: blur(24px) saturate(150%) !important; }
+/* when closed, the player page stays in the DOM at 2189x1177: no blur while it is not open */
+html.ytlg ytmusic-app-layout:not([player-page-open]) ytmusic-player-page { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.ytlg-lg, html.ytlg ytmusic-player-bar, html.ytlg ytmusic-search-box .search-box { -webkit-backdrop-filter: blur(18px) saturate(170%); backdrop-filter: blur(18px) saturate(170%); }
+/* hero: only the active slide is rendered; decorations without animated blur */
+#ytlg-hero .slide { visibility: hidden; transition: opacity 1.3s ease, transform 3s var(--ease), visibility 0s linear 1.3s; }
+#ytlg-hero .slide.on { visibility: visible; transition: opacity 1.3s ease, transform 3s var(--ease), visibility 0s; }
+#ytlg-hero .hero-orbs span { animation: none !important; filter: none !important; }
+#ytlg-hero .stk { will-change: translate; }
+html.ytlg-scrolled-far #ytlg-hero .stk { animation-play-state: paused; }
+/* long lists: the browser skips rendering what is off screen */
+html.ytlg ytmusic-responsive-list-item-renderer,
+html.ytlg ytmusic-player-queue-item { content-visibility: auto; contain-intrinsic-size: auto 64px; }
+/* "now playing": YouTube gives a width larger than the window; it stays between the sidebar and the edge */
+html.ytlg ytmusic-player-page { left: calc(var(--sbw) + 20px) !important; right: 24px !important; width: auto !important; }
+html.ytlg ytmusic-player-page .content { width: 100% !important; }
+
+/* light hero: the blurred background is drawn at 1/4 size and scaled up (the blur gets 16x cheaper),
+   slide change with fade only; covers without floating in a loop; entrances without blur */
+#ytlg-hero .slide { inset: auto !important; left: 0 !important; top: 0 !important; width: 25% !important; height: 25% !important;
+  transform-origin: 0 0 !important; transform: scale(4) !important; filter: blur(12px) saturate(160%) !important;
+  transition: opacity .8s ease, visibility 0s linear .8s !important; }
+#ytlg-hero .slide.on { transform: scale(4) !important; transition: opacity .8s ease, visibility 0s !important; }
+#ytlg-hero .stk { animation: none !important; will-change: auto !important; }
+#ytlg-hero .stk .ytlg-cv { animation-name: ytlg-cvin-lite !important; animation-duration: .7s !important; }
+#ytlg-hero .hero-txt > * { animation-name: ytlg-tx-lite !important; animation-duration: .6s !important; }
+@keyframes ytlg-cvin-lite { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
+@keyframes ytlg-tx-lite { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+#ytlg-hero .stk:hover { transform: translateY(-6px); transition: transform .5s var(--spring); }
+/* chips: fades only the right tip (the row scrolls horizontally) */
+html.ytlg ytmusic-chip-cloud-renderer #chips { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent); }
+
+/* ======================================================================
+   Round 3
+   ====================================================================== */
+
+/* full screen: YouTube locks shelves and grids to a fixed width per screen range */
+html.ytlg ytmusic-carousel-shelf-renderer #header-group,
+html.ytlg ytmusic-carousel-shelf-renderer ul#items,
+html.ytlg ytmusic-browse-response ytmusic-grid-renderer,
+html.ytlg ytmusic-browse-response ytmusic-grid-renderer #items,
+html.ytlg ytmusic-browse-response ytmusic-shelf-renderer,
+html.ytlg ytmusic-browse-response ytmusic-side-aligned-item-renderer,
+html.ytlg ytmusic-browse-response ytmusic-chip-cloud-renderer { max-width: none !important; }
+html.ytlg ytmusic-carousel-shelf-renderer #header-group,
+html.ytlg ytmusic-carousel-shelf-renderer ul#items { width: auto !important; }
+
+/* cards: the hover "grow" is back without clipping. The carousel scrolls inside #items,
+   so the slack for the card to grow lives in its padding, and the carousel lets that slack show */
+html.ytlg ytmusic-carousel { overflow: visible !important; }
+html.ytlg ytmusic-carousel ul#items,
+html.ytlg ytmusic-carousel #items { padding: 22px 12px 34px !important; margin: -22px -12px -20px !important; scroll-padding-inline: 12px; }
+html.ytlg ytmusic-two-row-item-renderer:hover { transform: translateY(-5px) scale(1.035) !important; transition: transform .35s var(--ease) !important; }
+html.ytlg ytmusic-two-row-item-renderer:active { transform: scale(.97) !important; }
+
+/* Comments and Related tabs (and the others) with breathing room at the edges */
+html.ytlg ytmusic-player-page #tab-renderer > div,
+html.ytlg ytmusic-player-page ytmusic-tab-renderer > #contents { padding-left: 16px !important; padding-right: 16px !important; box-sizing: border-box; }
+html.ytlg ytmusic-player-page ytmusic-player-queue,
+html.ytlg ytmusic-player-page ytmusic-description-shelf-renderer { margin-left: -16px; margin-right: -16px; }
+html.ytlg ytmusic-player-page ytmusic-section-list-renderer ytmusic-carousel-shelf-renderer { margin-bottom: 28px !important; }
+html.ytlg ytmusic-player-page ytmusic-carousel-shelf-basic-header-renderer .title,
+html.ytlg ytmusic-player-page ytmusic-carousel-shelf-basic-header-renderer .title a { font-size: 22px !important; }
+html.ytlg ytmusic-player-page ytd-comments, html.ytlg ytmusic-player-page #comments,
+html.ytlg ytmusic-player-page ytmusic-comments-section-renderer { padding-top: 8px; }
+
+/* progress bar back: visible track on the bottom edge of the pill */
+html.ytlg ytmusic-player-bar #progress-bar { bottom: 3px !important; height: 14px !important; z-index: 3; }
+html.ytlg ytmusic-player-bar #progress-bar #sliderContainer,
+html.ytlg ytmusic-player-bar #progress-bar .bar-container,
+html.ytlg ytmusic-player-bar #progress-bar #sliderBar { height: 14px !important; top: 0 !important; }
+html.ytlg ytmusic-player-bar #progress-bar #progressContainer { position: absolute !important; top: 5px !important; left: 0 !important; right: 0 !important; width: 100% !important; height: 4px !important; background: rgba(255,255,255,.2) !important; border-radius: 4px !important; overflow: hidden !important; }
+html.ytlg ytmusic-player-bar #progress-bar:hover #progressContainer { height: 6px !important; top: 4px !important; }
+html.ytlg ytmusic-player-bar #progress-bar #primaryProgress { background: linear-gradient(90deg, color-mix(in oklab, var(--a1) 55%, #fff), #fff) !important; }
+html.ytlg ytmusic-player-bar #progress-bar #secondaryProgress { background: rgba(255,255,255,.18) !important; }
+html.ytlg ytmusic-player-bar #progress-bar .slider-knob { top: -2px !important; }
+
+/* song name scrolling like a radio marquee (only when it does not fit) */
+html.ytlg ytmusic-player-bar .content-info-wrapper { overflow: hidden !important; }
+html.ytlg ytmusic-player-bar .content-info-wrapper .title.ytlg-mq {
+  display: inline-block !important; width: auto !important; max-width: none !important; overflow: visible !important; text-overflow: clip !important;
+  white-space: nowrap !important; -webkit-line-clamp: unset !important; padding-right: 0 !important;
+  animation: ytlg-mq var(--ytlg-mq-t, 12s) linear infinite; will-change: transform;
+}
+html.ytlg ytmusic-player-bar .content-info-wrapper .title.ytlg-mq::after { content: attr(data-ytlg-text); padding-left: 48px; }
+html.ytlg ytmusic-player-bar .content-info-wrapper:has(.ytlg-mq) { -webkit-mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 18px), transparent); }
+html.ytlg ytmusic-player-bar .content-info-wrapper:hover .title.ytlg-mq { animation-play-state: paused; }
+@keyframes ytlg-mq { 0%, 8% { transform: translateX(0); } 100% { transform: translateX(calc(-1 * var(--ytlg-mq-d, 200px))); } }
+
+/* hero dots: clean buttons (the hero sits outside #ytlg-root and inherited the default button style) */
+#ytlg-hero button { border: 0; margin: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; font-family: var(--ytlg-font); }
+#ytlg-hero .dotb { background: none; color: inherit; }
+#ytlg-hero .ytlg-btn { font-size: 15px; font-weight: 600; }
+#ytlg-hero .ytlg-btn.ytlg-lg { color: #fff; }
+#ytlg-hero, #ytlg-hero * { box-sizing: border-box; }
+#ytlg-hero .dots { display: inline-flex !important; align-items: center; gap: 6px !important; margin-top: 24px !important; padding: 7px 10px; border-radius: 999px; background: rgba(255,255,255,.08); box-shadow: inset 1px 1px 0 rgba(255,255,255,.18), inset -1px -1px 0 rgba(255,255,255,.05); }
+#ytlg-hero .dotb { height: 12px !important; padding: 0 !important; display: grid !important; place-items: center; border-radius: 999px; }
+#ytlg-hero .dot { width: 7px !important; height: 7px !important; background: rgba(255,255,255,.35) !important; transition: width .6s var(--spring), background .3s, box-shadow .3s !important; }
+#ytlg-hero .dotb:hover .dot { background: rgba(255,255,255,.7) !important; }
+#ytlg-hero .dotb.on .dot { width: 26px !important; background: #fff !important; box-shadow: 0 0 10px rgba(255,255,255,.55); }
+#ytlg-hero .ytlg-btn { font-family: var(--ytlg-font); }
+
+/* search: no dark square box behind the pill */
+html.ytlg ytmusic-search-box,
+html.ytlg ytmusic-search-box .search-container,
+html.ytlg ytmusic-search-box tp-yt-paper-input,
+html.ytlg ytmusic-search-box #input-container { background: transparent !important; box-shadow: none !important; border: 0 !important; outline: 0 !important; }
+html.ytlg ytmusic-search-box .search-box { overflow: hidden; }
+html.ytlg ytmusic-search-box .search-box::before { content: none !important; }
+
+/* text without shadow outline */
+#ytlg-hero .hero-h, #ytlg-hero .hero-p,
+html.ytlg ytmusic-responsive-header-renderer h1 yt-formatted-string,
+html.ytlg ytmusic-responsive-header-renderer .title,
+html.ytlg ytmusic-two-row-item-renderer .title,
+html.ytlg ytmusic-carousel-shelf-basic-header-renderer .title { text-shadow: none !important; }
+/* "now playing" tabs always fit (no scrolling or arrows), sharing the space */
+html.ytlg ytmusic-player-page tp-yt-paper-tabs #tabsContainer { overflow: hidden !important; }
+html.ytlg ytmusic-player-page tp-yt-paper-tabs #tabsContent { width: 100% !important; display: flex !important; transform: none !important; }
+html.ytlg ytmusic-player-page tp-yt-paper-tabs tp-yt-paper-icon-button,
+html.ytlg ytmusic-player-page tp-yt-paper-tabs [icon*="chevron"],
+html.ytlg ytmusic-player-page tp-yt-paper-tabs .not-visible { display: none !important; }
+html.ytlg ytmusic-player-page tp-yt-paper-tab { flex: 1 1 0 !important; min-width: 0 !important; padding: 0 6px !important; font-size: 13px !important; }
+html.ytlg ytmusic-player-page tp-yt-paper-tab .tab-content { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the marquee starts left-aligned (YouTube centered the title in the box) */
+html.ytlg ytmusic-player-bar .content-info-wrapper { align-items: flex-start !important; text-align: left !important; }
+html.ytlg ytmusic-player-bar .content-info-wrapper .title.ytlg-mq { align-self: flex-start !important; flex: none !important; margin: 0 !important; }
+/* economical marquee: any continuous animation makes the browser redo all the glass every frame.
+   So it stops for ~35% of the cycle at the start (like a radio marquee) and moves at 30 frames/s;
+   and it freezes when the app is not focused */
+html.ytlg ytmusic-player-bar .content-info-wrapper:has(.ytlg-mq) { -webkit-mask-image: none !important; mask-image: none !important; }
+html.ytlg ytmusic-player-bar .content-info-wrapper .title.ytlg-mq { animation: ytlg-mq2 var(--ytlg-mq-t, 12s) steps(var(--ytlg-mq-n, 300)) infinite !important; }
+@keyframes ytlg-mq2 { 0%, 35% { transform: translateX(0); } 100% { transform: translateX(calc(-1 * var(--ytlg-mq-d, 200px))); } }
+html.ytlg-blur ytmusic-player-bar .content-info-wrapper .title.ytlg-mq,
+/* only the decorative loops pause: pausing the ENTRANCE animations (backwards) left the hero text and covers
+   at opacity 0 until the window regained focus */
+html.ytlg-blur #ytlg-hero .hero-orbs span,
+html.ytlg-blur #ytlg-hero .stk { animation-play-state: paused !important; }
+
+/* ======================================================================
+   Round 4
+   ====================================================================== */
+
+/* progress bar: YouTube shifts it 7px up; the dot now sits at the center of the line */
+html.ytlg ytmusic-player-bar #progress-bar { transform: none !important; }
+html.ytlg ytmusic-player-bar #progress-bar #progressContainer,
+html.ytlg ytmusic-player-bar #progress-bar:hover #progressContainer { top: 5px !important; height: 4px !important; }
+html.ytlg ytmusic-player-bar #progress-bar #primaryProgress,
+html.ytlg ytmusic-player-bar #progress-bar #secondaryProgress { top: 0 !important; height: 100% !important; border-radius: 0 !important; }
+html.ytlg ytmusic-player-bar #progress-bar .slider-knob { top: -9px !important; }
+
+/* volume: YouTube leaves the control "click-through" until the mouse passes over the icon; since it is
+   always visible here, the click went through and opened/closed the audio screen */
+html.ytlg ytmusic-player-bar #volume-slider,
+html.ytlg ytmusic-player-bar #volume-slider * { pointer-events: auto !important; }
+
+/* grids (Library, Explore shortcuts): fill the whole width instead of a fixed 1456px */
+html.ytlg ytmusic-browse-response ytmusic-grid-renderer { width: auto !important; }
+html.ytlg ytmusic-browse-response ytmusic-grid-renderer #items { width: auto !important; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)) !important; }
+html.ytlg ytmusic-browse-response ytmusic-grid-renderer #items:has(> ytmusic-navigation-button-renderer[button-style="STYLE_ICON"]) { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)) !important; }
+html.ytlg ytmusic-browse-response ytmusic-grid-renderer ytmusic-two-row-item-renderer { width: auto !important; }
+
+/* Explore blocks: YouTube's outline around them clipped the tips when the block grew */
+html.ytlg ytmusic-navigation-button-renderer { overflow: visible !important; border-radius: 0 !important; contain: none !important; }
+html.ytlg ytmusic-grid-renderer #items { overflow: visible !important; }
+
+/* chips: take the whole row (they grow), and scroll when they do not fit */
+html.ytlg ytmusic-chip-cloud-chip-renderer { flex: 1 0 auto !important; }
+/* active filters (Library): no growing, otherwise 1-2 chips become 300+ px bars */
+html.ytlg ytmusic-chip-cloud-chip-renderer[is-selected] { flex: 0 0 auto !important; }
+html.ytlg ytmusic-chip-cloud-chip-renderer .gradient-box,
+html.ytlg ytmusic-chip-cloud-chip-renderer a { width: 100% !important; justify-content: center !important; }
+html.ytlg ytmusic-side-aligned-item-renderer #start-items { flex: 1 1 auto !important; min-width: 0 !important; margin-right: 16px; }
+html.ytlg ytmusic-side-aligned-item-renderer ytmusic-chip-cloud-renderer { width: 100% !important; }
+html.ytlg ytmusic-chip-cloud-renderer { width: 100% !important; }
+html.ytlg ytmusic-player-queue #steering-chips ytmusic-chip-cloud-chip-renderer { flex: 0 0 auto !important; }
+html.ytlg ytmusic-browse-response ytmusic-grid-renderer,
+html.ytlg ytmusic-browse-response ytmusic-grid-renderer #items { width: 100% !important; box-sizing: border-box; }
+html.ytlg ytmusic-chip-cloud-renderer #chips { flex: 1 1 auto !important; width: 100% !important; box-sizing: content-box; }
+html.ytlg ytmusic-browse-response ytmusic-grid-renderer #items:has(> ytmusic-navigation-button-renderer[button-style="STYLE_ICON"]) { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)) !important; }
+
+/* channel/profile header ("Your channel"): in the style of the mockup's playlist header */
+html.ytlg ytmusic-visual-header-renderer { position: relative; height: 400px !important; overflow: hidden; margin-top: -80px; }
+html.ytlg ytmusic-visual-header-renderer .gradient-container {
+  position: absolute !important; inset: 0 !important; height: auto !important; display: flex !important; align-items: flex-end !important;
+  background: radial-gradient(70% 90% at 25% 30%, color-mix(in oklab, var(--a1) 30%, transparent), transparent 70%), linear-gradient(180deg, rgba(7,7,11,.15) 0%, rgba(7,7,11,.35) 55%, rgba(7,7,11,.92) 100%) !important;
+}
+html.ytlg ytmusic-visual-header-renderer .content-container {
+  display: flex !important; align-items: flex-end !important; gap: 34px !important; width: auto !important; max-width: none !important; height: auto !important;
+  margin: 0 40px 40px calc(var(--sbw) + 20px) !important; padding: 0 !important; flex: 1;
+}
+html.ytlg ytmusic-visual-header-renderer #foreground-thumbnail { width: 184px !important; height: 184px !important; flex: none; margin: 0 !important; border-radius: 50%;
+  box-shadow: 0 0 0 3px rgba(255,255,255,.22), 0 0 60px -6px color-mix(in oklab, var(--a1) 80%, transparent), 0 34px 60px -26px rgba(0,0,0,.95); }
+html.ytlg ytmusic-visual-header-renderer #foreground-thumbnail ytmusic-thumbnail-renderer,
+html.ytlg ytmusic-visual-header-renderer #foreground-thumbnail yt-img-shadow,
+html.ytlg ytmusic-visual-header-renderer #foreground-thumbnail img { width: 184px !important; height: 184px !important; border-radius: 50% !important; object-fit: cover; }
+html.ytlg ytmusic-visual-header-renderer .metadata { flex: 1 !important; min-width: 0; display: flex !important; align-items: flex-end !important; gap: 24px; margin: 0 0 14px !important; }
+html.ytlg ytmusic-visual-header-renderer .title-container { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+html.ytlg ytmusic-visual-header-renderer h2 { margin: 0 !important; }
+html.ytlg ytmusic-visual-header-renderer h2 .title { font-size: clamp(44px, 5vw, 72px) !important; font-weight: 900 !important; letter-spacing: -.05em !important; line-height: 1 !important; color: #fff !important; }
+html.ytlg ytmusic-visual-header-renderer .subscriber-count-text { font-size: 15px !important; color: var(--t2) !important; }
+html.ytlg ytmusic-visual-header-renderer .buttons yt-button-shape button {
+  height: 48px !important; padding: 0 22px 0 18px !important; border-radius: 999px !important; border: 0 !important; color: #fff !important; font-size: 15px !important; font-weight: 600 !important;
+  background: linear-gradient(180deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,.07) 46%, rgba(255,255,255,.03) 100%), rgba(22,22,32,.45) !important;
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.7), inset -1px -1px 0 -.5px rgba(255,255,255,.28), 0 8px 22px -10px rgba(0,0,0,.65) !important;
+  transition: transform .6s var(--jelly);
+}
+html.ytlg ytmusic-visual-header-renderer .buttons yt-button-renderer:first-child yt-button-shape button { background: linear-gradient(180deg, #ffffff, #e9e9ef) !important; color: #0b0b12 !important; box-shadow: inset 0 1px 0 #fff, inset 0 -2px 5px rgba(0,0,0,.12), 0 10px 26px -12px color-mix(in oklab, var(--a1) 75%, transparent) !important; }
+html.ytlg ytmusic-visual-header-renderer .buttons yt-button-shape button:hover { transform: translateY(-1px) scale(1.04); }
+html.ytlg ytmusic-visual-header-renderer .buttons #top-level-buttons { gap: 10px; display: flex; }
+/* channel banner ends fading out, no hard edge */
+html.ytlg ytmusic-visual-header-renderer ytmusic-fullbleed-thumbnail-renderer { -webkit-mask-image: linear-gradient(180deg, #000 45%, transparent 96%); mask-image: linear-gradient(180deg, #000 45%, transparent 96%); }
+html.ytlg ytmusic-visual-header-renderer .gradient-container { background: radial-gradient(70% 90% at 25% 30%, color-mix(in oklab, var(--a1) 30%, transparent), transparent 70%), linear-gradient(180deg, rgba(7,7,11,.15) 0%, rgba(7,7,11,.3) 55%, rgba(7,7,11,0) 100%) !important; }
+/* "Personal mix" card and other highlight cards: aligned and in glass */
+html.ytlg ytmusic-browse-response ytmusic-card-shelf-renderer { margin-left: 0 !important; max-width: none !important; width: auto !important; }
+html.ytlg ytmusic-card-shelf-renderer .card-container,
+html.ytlg ytmusic-card-shelf-renderer #card,
+html.ytlg ytmusic-card-shelf-renderer .card { border-radius: 28px !important; border: 0 !important; overflow: hidden;
+  background: linear-gradient(180deg, rgba(255,255,255,.12) 0%, rgba(255,255,255,.03) 40%, rgba(255,255,255,0) 70%), rgba(14,14,22,.5) !important;
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.55), inset -1px -1px 0 -.5px rgba(255,255,255,.2), 0 18px 40px -22px rgba(0,0,0,.8) !important; }
+html.ytlg ytmusic-card-shelf-renderer ytmusic-thumbnail-renderer, html.ytlg ytmusic-card-shelf-renderer ytmusic-thumbnail-renderer img { border-radius: 18px !important; }
+html.ytlg ytmusic-card-shelf-renderer yt-button-shape button { border-radius: 999px !important; border: 0 !important; background: linear-gradient(180deg, #ffffff, #e9e9ef) !important; color: #0b0b12 !important; font-weight: 600 !important; }
+html.ytlg ytmusic-visual-header-renderer { height: 460px !important; }
+html.ytlg ytmusic-visual-header-renderer .content-container { margin-bottom: 100px !important; }
+html.ytlg ytmusic-visual-header-renderer .gradient-container { background: radial-gradient(55% 55% at 25% 22%, color-mix(in oklab, var(--a1) 26%, transparent), transparent 100%), linear-gradient(180deg, rgba(7,7,11,.12) 0%, rgba(7,7,11,.28) 50%, rgba(7,7,11,0) 100%) !important; }
+html.ytlg ytmusic-visual-header-renderer ytmusic-fullbleed-thumbnail-renderer { -webkit-mask-image: linear-gradient(180deg, #000 35%, transparent 92%) !important; mask-image: linear-gradient(180deg, #000 35%, transparent 92%) !important; }
+html.ytlg ytmusic-browse-response[ytlg-vh] #content-wrapper { margin-top: -60px; position: relative; }
+html.ytlg ytmusic-player-bar #progress-bar .slider-knob { top: -10px !important; }
+
+/* ======================================================================
+   Round 5
+   ====================================================================== */
+
+/* player: a bit taller, content moves up and the progress bar sits on its own line,
+   inset from the rounded ends */
+html.ytlg ytmusic-player-bar { height: 88px !important; padding: 0 16px 14px 12px !important; align-items: center !important; }
+html.ytlg ytmusic-player-bar #progress-bar { left: 72px !important; right: 72px !important; bottom: 7px !important; }
+html.ytlg ytmusic-app { --ytmusic-player-bar-height: 112px !important; }
+
+/* "now playing" tabs: the selected pill takes the full height of the strip */
+html.ytlg ytmusic-player-page tp-yt-paper-tabs { height: 48px !important; box-sizing: border-box !important; padding: 4px !important; display: flex !important; align-items: stretch !important; }
+html.ytlg ytmusic-player-page tp-yt-paper-tabs #tabsContainer,
+html.ytlg ytmusic-player-page tp-yt-paper-tabs #tabsContent { height: 40px !important; }
+html.ytlg ytmusic-player-page tp-yt-paper-tab { height: 40px !important; }
+
+/* breathing room at the edges of the side panel (Related, Comments, Lyrics) */
+html.ytlg ytmusic-player-page #side-panel { padding: 8px 10px !important; }
+html.ytlg ytmusic-player-page #tab-renderer { padding: 0 14px !important; box-sizing: border-box !important; }
+html.ytlg ytmusic-player-page ytmusic-player-queue { margin-left: -14px !important; margin-right: -14px !important; }
+html.ytlg ytmusic-player-page ytmusic-description-shelf-renderer { margin-left: 0 !important; margin-right: 0 !important; padding-left: 6px !important; padding-right: 6px !important; }
+html.ytlg ytmusic-player-page #tab-renderer > ytmusic-section-list-renderer { padding-top: 8px; }
+
+/* search: inner glow only (the outer shadow left dark/square corners) and pill clipping */
+html.ytlg ytmusic-search-box .search-box {
+  border-radius: 999px !important; overflow: hidden !important; isolation: isolate;
+  background: linear-gradient(180deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.035) 36%, rgba(255,255,255,0) 62%, rgba(255,255,255,.05) 100%), rgba(16,16,26,.3) !important;
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.6), inset -1px -1px 0 -.5px rgba(255,255,255,.24), inset 0 0 18px rgba(255,255,255,.07) !important;
+}
+html.ytlg ytmusic-search-box[opened] .search-box { border-radius: 24px 24px 0 0 !important; }
+html.ytlg ytmusic-search-box #suggestion-list,
+html.ytlg ytmusic-search-box .suggestion-list { box-shadow: none !important; }
+html.ytlg ytmusic-search-box[opened] #suggestion-list,
+html.ytlg ytmusic-search-box[opened] .suggestion-list { box-shadow: inset 1px 0 0 rgba(255,255,255,.18), inset -1px 0 0 rgba(255,255,255,.08), 0 24px 44px -18px rgba(0,0,0,.8) !important; }
+
+/* ======================================================================
+   Round 6: fluidity
+   ====================================================================== */
+
+/* while scrolling: no hover on the content (no card growing/repainting under the cursor)
+   and decorative animations paused; comes back 160ms after stopping */
+html.ytlg-scrolling ytmusic-browse-response,
+html.ytlg-scrolling ytmusic-search-page { pointer-events: none !important; }
+html.ytlg-scrolling ytmusic-player-bar .content-info-wrapper .title.ytlg-mq,
+html.ytlg-scrolling #ytlg-hero .hero-orbs span,
+html.ytlg-scrolling #ytlg-hero .stk { animation-play-state: paused !important; }
+
+/* isolated fixed panels: what changes inside them does not force a repaint of the rest of the page */
+#ytlg-sb, #ytlg-top { contain: layout style; }
+.ytlg-sb-l { contain: content; }
+html.ytlg ytmusic-player-bar { contain: layout style; }
+
+/* cheaper card shadows to paint (smaller blur, same visual effect) */
+html.ytlg ytmusic-two-row-item-renderer .image-wrapper { box-shadow: 0 14px 24px -14px rgba(0,0,0,.85) !important; }
+
+/* instant response on click: the indicators slide faster */
+.ytlg-ind { transition-duration: .45s !important; }
+.ytlg-sb-ind { transition: translate .5s var(--spring), opacity .25s !important; }
+
+/* ======================================================================
+   Clickable dialogs and menus
+   ====================================================================== */
+/* The z-index on ytmusic-app trapped the dialogs (which live inside it) under YouTube's dark
+   layer, which sits on the body: the click landed on the layer and closed the dialog. Now ytmusic-app does not create its
+   own layer, the ambient light goes behind and dialogs/menus sit above everything from the theme. */
+html.ytlg ytmusic-app { position: static !important; z-index: auto !important; }
+#ytlg-amb { z-index: -1 !important; }
+html.ytlg tp-yt-iron-overlay-backdrop { z-index: 4000 !important; }
+html.ytlg tp-yt-paper-dialog,
+html.ytlg ytmusic-popup-container tp-yt-iron-dropdown,
+html.ytlg tp-yt-iron-dropdown,
+html.ytlg yt-notification-action-renderer,
+html.ytlg tp-yt-paper-toast { z-index: 4001 !important; }
+
+/* the blurred background of album/playlist pages uses scale(1.15) and overflowed the width (191 px on each side):
+   a horizontal scrollbar showed up and the sidebar moved up. Clips only the X axis. */
+html.ytlg { overflow-x: clip !important; }
+
+/* artist/views row of the player bar: the flex item grew to the text size and
+   .content-info-wrapper cut it off abruptly ("Stray Kids · 149"); now it limits the width and ends with an ellipsis */
+html.ytlg ytmusic-player-bar .content-info-wrapper .byline-wrapper { max-width: 100% !important; min-width: 0 !important; }
+html.ytlg ytmusic-player-bar .content-info-wrapper .subtitle { min-width: 0 !important; max-width: 100% !important; }
+html.ytlg ytmusic-player-bar .content-info-wrapper .subtitle .byline { display: block !important; max-width: 100% !important; min-width: 0 !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
+html.ytlg ytmusic-player-bar .content-info-wrapper .subtitle .byline > * { display: inline !important; white-space: nowrap !important; }
+
+/* menu that the player's "<" button opens in a narrow window (volume/repeat/shuffle): glass instead of a flat gray rectangle */
+html.ytlg ytmusic-player-expanding-menu {
+  background: rgb(22,22,32) !important; border-radius: 999px !important; overflow: hidden;
+  -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.5), inset -1px -1px 0 -.5px rgba(255,255,255,.2), 0 12px 28px -10px rgba(0,0,0,.7) !important;
+}
+
+/* narrow window (the window goes down to 900 px, but the full top bar only fits from ~1120 px):
+   the navigation pill becomes icons only and the search starts collapsed; on focus, the search opens and hides the pill */
+@media (max-width: 1130px) {
+  .ytlg-nav { --nw: 54px; transition: opacity .25s; }
+  .ytlg-nav-i { font-size: 0 !important; gap: 0 !important; }
+  html.ytlg ytmusic-search-box:not([opened]):not(:focus-within) { width: 48px !important; }
+  html.ytlg ytmusic-search-box:not([opened]):not(:focus-within) .search-box { padding: 0 !important; justify-content: center; overflow: hidden; }
+  html.ytlg ytmusic-search-box:not([opened]):not(:focus-within) #input-container { display: none !important; }
+  html.ytlg.ytlg-search-open .ytlg-nav { opacity: 0; pointer-events: none; }
+}
+
+
+/* ===== album/playlist page: track panel and "Releases for you" ===== */
+html.ytlg ytmusic-two-column-browse-results-renderer #secondary { padding: 14px 14px 22px !important; }
+html.ytlg ytmusic-two-column-browse-results-renderer #secondary ytmusic-section-list-renderer { margin-top: 0 !important; padding-top: 0 !important; }
+/* tracks: pill rows, number in a fixed column, glass hover, playing track with the cover's color */
+html.ytlg #secondary ytmusic-shelf-renderer #contents { display: flex !important; flex-direction: column; gap: 2px; }
+html.ytlg #secondary ytmusic-responsive-list-item-renderer {
+  min-height: 60px !important; height: auto !important; padding: 0 14px 0 6px !important; border-radius: 16px !important;
+  border: 0 !important; transition: background .2s, box-shadow .2s;
+}
+html.ytlg #secondary ytmusic-responsive-list-item-renderer:hover {
+  background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.05)) !important;
+  box-shadow: inset 1px 1px 0 -.5px rgba(255,255,255,.35), inset -1px -1px 0 -.5px rgba(255,255,255,.12);
+}
+html.ytlg #secondary ytmusic-responsive-list-item-renderer[play-button-state="playing"],
+html.ytlg #secondary ytmusic-responsive-list-item-renderer[play-button-state="paused"] {
+  background: linear-gradient(90deg, color-mix(in oklab, var(--a1, #b05cff) 30%, transparent), rgba(255,255,255,.04)) !important;
+  box-shadow: inset 1px 1px 0 -.5px rgba(255,255,255,.4);
+}
+html.ytlg #secondary ytmusic-responsive-list-item-renderer .left-items { width: 44px !important; min-width: 44px !important; margin-right: 10px !important; }
+html.ytlg #secondary ytmusic-responsive-list-item-renderer .index,
+html.ytlg #secondary ytmusic-responsive-list-item-renderer yt-formatted-string.index {
+  font-size: 14px !important; font-weight: 600 !important; color: var(--t3) !important; font-variant-numeric: tabular-nums;
+}
+html.ytlg #secondary ytmusic-responsive-list-item-renderer .title-column .title,
+html.ytlg #secondary ytmusic-responsive-list-item-renderer .title-column .title a { font-size: 15px !important; font-weight: 600 !important; color: #fff !important; letter-spacing: -.01em; }
+html.ytlg #secondary ytmusic-responsive-list-item-renderer .secondary-flex-columns yt-formatted-string,
+html.ytlg #secondary ytmusic-responsive-list-item-renderer .secondary-flex-columns a { font-size: 13px !important; color: var(--t3) !important; }
+html.ytlg #secondary ytmusic-responsive-list-item-renderer .fixed-columns yt-formatted-string { font-size: 13px !important; color: var(--t3) !important; font-variant-numeric: tabular-nums; }
+/* Releases for you: breathing room inside the panel and items that do not touch the edge */
+html.ytlg #secondary ytmusic-carousel-shelf-renderer { margin-top: 28px !important; padding: 18px 10px 0 !important; border-top: 1px solid rgba(255,255,255,.08); }
+/* the fade goes on ul#items (which has padding): a mask on ytmusic-carousel clipped the covers' hover zoom */
+html.ytlg #secondary ytmusic-carousel-shelf-renderer ul#items {
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent);
+}
+/* the menu (three dots) was 72 px and stretched every row */
+html.ytlg #secondary ytmusic-responsive-list-item-renderer ytmusic-menu-renderer.menu { height: 40px !important; align-self: center !important; }
+
+/* ===== artist page: sharp banner in a glass card (before: the photo went into the 46px blur of the background) ===== */
+html.ytlg ytmusic-immersive-header-renderer {
+  display: block !important; position: relative !important;
+  margin: 86px 24px 8px calc(var(--sbw) + 20px) !important;
+  height: clamp(300px, 34vw, 540px) !important; min-height: 0 !important;
+  border-radius: 34px !important; overflow: hidden !important; isolation: isolate;
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.55), inset -1px -1px 0 -.5px rgba(255,255,255,.2), 0 30px 70px -30px rgba(0,0,0,.9) !important;
+}
+html.ytlg ytmusic-immersive-header-renderer ytmusic-fullbleed-thumbnail-renderer {
+  position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important; margin: 0 !important;
+  filter: saturate(1.08) contrast(1.04) !important; transform: none !important; opacity: 1 !important;
+  -webkit-mask-image: none !important; mask-image: none !important; z-index: 0;
+}
+html.ytlg ytmusic-immersive-header-renderer ytmusic-fullbleed-thumbnail-renderer picture,
+html.ytlg ytmusic-immersive-header-renderer ytmusic-fullbleed-thumbnail-renderer img {
+  position: absolute !important; inset: 0 !important; width: 100% !important; height: 100% !important;
+  object-fit: cover !important; object-position: center 28% !important; transform: none !important;
+}
+/* darkens the bottom and left just enough for the text */
+html.ytlg ytmusic-immersive-header-renderer .content-container-wrapper {
+  position: absolute !important; inset: 0 !important; height: auto !important; z-index: 1;
+  background: linear-gradient(0deg, rgba(6,6,12,.88) 0%, rgba(6,6,12,.45) 38%, transparent 70%),
+              linear-gradient(90deg, rgba(6,6,12,.55) 0%, transparent 55%) !important;
+}
+html.ytlg ytmusic-immersive-header-renderer .gradient-container { position: absolute !important; inset: auto 0 0 0 !important; height: auto !important; width: auto !important; padding: 0 !important; margin: 0 !important; background: none !important; }
+html.ytlg ytmusic-immersive-header-renderer .content-container {
+  margin: 0 !important; padding: 0 40px 34px !important; width: auto !important; max-width: 760px !important; left: 0 !important;
+}
+html.ytlg ytmusic-immersive-header-renderer h1,
+html.ytlg ytmusic-immersive-header-renderer h1 yt-formatted-string,
+html.ytlg ytmusic-immersive-header-renderer .title {
+  font-size: clamp(44px, 5.2vw, 92px) !important; font-weight: 900 !important; letter-spacing: -.05em !important;
+  line-height: .95 !important; color: #fff !important; text-shadow: 0 4px 30px rgba(0,0,0,.5) !important;
+  max-height: none !important; overflow: visible !important;
+}
+html.ytlg ytmusic-immersive-header-renderer .subtitle-container,
+html.ytlg ytmusic-immersive-header-renderer .subtitle-container * { font-size: 14px !important; font-weight: 600 !important; color: rgba(255,255,255,.78) !important; margin-top: 10px !important; }
+html.ytlg ytmusic-immersive-header-renderer .description-container,
+html.ytlg ytmusic-immersive-header-renderer .description-container * { font-size: 13px !important; color: rgba(255,255,255,.62) !important; max-width: 560px; }
+html.ytlg ytmusic-immersive-header-renderer .actions { margin-top: 18px !important; gap: 10px; display: flex !important; flex-wrap: nowrap !important; align-items: center; width: auto !important; }
+html.ytlg ytmusic-immersive-header-renderer .actions yt-button-shape button,
+html.ytlg ytmusic-immersive-header-renderer .actions button.yt-spec-button-shape-next {
+  height: 42px !important; padding: 0 20px !important; border-radius: 999px !important; font-weight: 700 !important;
+  background: linear-gradient(180deg, rgba(255,255,255,.22), rgba(255,255,255,.08)), rgba(20,20,30,.45) !important; color: #fff !important; border: 0 !important;
+  -webkit-backdrop-filter: blur(18px) saturate(170%); backdrop-filter: blur(18px) saturate(170%);
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.6), inset -1px -1px 0 -.5px rgba(255,255,255,.2), 0 10px 24px -12px rgba(0,0,0,.8) !important;
+}
+html.ytlg ytmusic-immersive-header-renderer .actions .play-buttons { display: flex !important; gap: 10px; }
+html.ytlg ytmusic-immersive-header-renderer .actions yt-button-renderer { height: auto !important; overflow: visible !important; }
+/* Shuffle is the main button (white); Mix, Subscribe and menu are glass */
+html.ytlg ytmusic-immersive-header-renderer .actions .play-button button { background: #fff !important; color: #0b0b12 !important; }
+html.ytlg ytmusic-immersive-header-renderer .actions .radio-button button { background: linear-gradient(180deg, rgba(255,255,255,.22), rgba(255,255,255,.08)), rgba(20,20,30,.45) !important; color: #fff !important; }
+html.ytlg ytmusic-immersive-header-renderer .actions button.ytSpecButtonShapeNextText { width: 42px !important; padding: 0 !important; justify-content: center; }
+
+/* ===== playing track in lists (artist, search, playlist): liquid glass pill + equalizer in place of the speaker ===== */
+html.ytlg ytmusic-responsive-list-item-renderer[play-button-state="playing"],
+html.ytlg ytmusic-responsive-list-item-renderer[play-button-state="paused"] {
+  background:
+    radial-gradient(120% 140% at 0% 50%, color-mix(in oklab, var(--a1, #b05cff) 26%, transparent), transparent 60%),
+    linear-gradient(180deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,.05) 48%, rgba(255,255,255,.08) 100%),
+    rgba(26,26,40,.62) !important;
+  box-shadow:
+    inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.62),
+    inset -1px -1px 0 -.5px rgba(255,255,255,.22),
+    inset 0 0 18px rgba(255,255,255,.05),
+    0 10px 26px -14px rgba(0,0,0,.85) !important;
+}
+/* equalizer: small glass chip in the center of the cover, 3 bars with the Instagram gradient; on hover the native play/pause returns */
+html.ytlg ytmusic-responsive-list-item-renderer[play-button-state="playing"] ytmusic-item-thumbnail-overlay-renderer,
+html.ytlg ytmusic-responsive-list-item-renderer[play-button-state="paused"] ytmusic-item-thumbnail-overlay-renderer { position: relative; }
+html.ytlg ytmusic-responsive-list-item-renderer[play-button-state="playing"]:not(:hover) ytmusic-item-thumbnail-overlay-renderer #play-button,
+html.ytlg ytmusic-responsive-list-item-renderer[play-button-state="paused"]:not(:hover) ytmusic-item-thumbnail-overlay-renderer #play-button { opacity: 0 !important; }
+/* liquid glass chip */
+html.ytlg ytmusic-responsive-list-item-renderer[play-button-state="playing"]:not(:hover) ytmusic-item-thumbnail-overlay-renderer::before,
+html.ytlg ytmusic-responsive-list-item-renderer[play-button-state="paused"]:not(:hover) ytmusic-item-thumbnail-overlay-renderer::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 8px; pointer-events: none; z-index: 1;
+  background: linear-gradient(160deg, rgba(255,255,255,.34), rgba(255,255,255,.08) 55%, rgba(255,255,255,.16)), rgba(14,14,22,.72);
+  box-shadow: inset 1px 1px 0 -.3px rgba(255,255,255,.75), inset -1px -1px 0 -.3px rgba(255,255,255,.25), 0 3px 8px -2px rgba(0,0,0,.6);
+}
+/* bars: 2 px, fit in a 12x11 frame inside the chip */
+html.ytlg ytmusic-responsive-list-item-renderer[play-button-state="playing"]:not(:hover) ytmusic-item-thumbnail-overlay-renderer::after,
+html.ytlg ytmusic-responsive-list-item-renderer[play-button-state="paused"]:not(:hover) ytmusic-item-thumbnail-overlay-renderer::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 12px; height: 11px; margin: -5px 0 0 -6px; pointer-events: none; z-index: 2;
+  --ig: linear-gradient(0deg, #feda75 0%, #fa7e1e 25%, #d62976 55%, #962fbf 80%, #4f5bd5 100%);
+  background: var(--ig) 0% 100% / 2.5px 45% no-repeat, var(--ig) 50% 100% / 2.5px 85% no-repeat, var(--ig) 100% 100% / 2.5px 60% no-repeat;
+  animation: ytlg-eq .9s steps(4) infinite; will-change: transform;
+  filter: drop-shadow(0 0 2px rgba(214,41,118,.55));
+}
+html.ytlg ytmusic-responsive-list-item-renderer[play-button-state="paused"]:not(:hover) ytmusic-item-thumbnail-overlay-renderer::after { animation-play-state: paused; }
+@keyframes ytlg-eq {
+  0%, 100% { background-size: 2.5px 40%, 2.5px 85%, 2.5px 60%; }
+  25%      { background-size: 2.5px 85%, 2.5px 40%, 2.5px 95%; }
+  50%      { background-size: 2.5px 60%, 2.5px 100%, 2.5px 35%; }
+  75%      { background-size: 2.5px 95%, 2.5px 55%, 2.5px 75%; }
+}
+
+/* ===== "Up next" queue: current track in liquid glass + the same equalizer chip as the lists ===== */
+html.ytlg ytmusic-player-queue-item[selected] {
+  background:
+    radial-gradient(120% 160% at 0% 50%, color-mix(in oklab, var(--a1, #b05cff) 26%, transparent), transparent 62%),
+    linear-gradient(180deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,.05) 48%, rgba(255,255,255,.08) 100%),
+    rgba(26,26,40,.62) !important;
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.62), inset -1px -1px 0 -.5px rgba(255,255,255,.22), inset 0 0 18px rgba(255,255,255,.05), 0 10px 26px -14px rgba(0,0,0,.85) !important;
+}
+html.ytlg ytmusic-player-queue-item[selected]:not(:hover) ytmusic-item-thumbnail-overlay-renderer #play-button { opacity: 0 !important; }
+html.ytlg ytmusic-player-queue-item[selected]:not(:hover) ytmusic-item-thumbnail-overlay-renderer #background { opacity: 0 !important; }
+html.ytlg ytmusic-player-queue-item[selected]:not(:hover) ytmusic-item-thumbnail-overlay-renderer::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 10px; pointer-events: none; z-index: 1;
+  background: linear-gradient(160deg, rgba(255,255,255,.34), rgba(255,255,255,.08) 55%, rgba(255,255,255,.16)), rgba(14,14,22,.72);
+  box-shadow: inset 1px 1px 0 -.3px rgba(255,255,255,.75), inset -1px -1px 0 -.3px rgba(255,255,255,.25), 0 3px 8px -2px rgba(0,0,0,.6);
+}
+html.ytlg ytmusic-player-queue-item[selected]:not(:hover) ytmusic-item-thumbnail-overlay-renderer::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 15px; height: 14px; margin: -6px 0 0 -7.5px; pointer-events: none; z-index: 2;
+  --ig: linear-gradient(0deg, #feda75 0%, #fa7e1e 25%, #d62976 55%, #962fbf 80%, #4f5bd5 100%);
+  background: var(--ig) 0% 100% / 3px 45% no-repeat, var(--ig) 50% 100% / 3px 85% no-repeat, var(--ig) 100% 100% / 3px 60% no-repeat;
+  animation: ytlg-eq-q .9s steps(4) infinite; will-change: transform; filter: drop-shadow(0 0 2px rgba(214,41,118,.55));
+}
+html.ytlg ytmusic-player-queue-item[selected][play-button-state="paused"]:not(:hover) ytmusic-item-thumbnail-overlay-renderer::after,
+html.ytlg ytmusic-player-queue-item[selected][play-button-state="default"]:not(:hover) ytmusic-item-thumbnail-overlay-renderer::after { animation-play-state: paused; }
+@keyframes ytlg-eq-q {
+  0%, 100% { background-size: 3px 40%, 3px 85%, 3px 60%; }
+  25%      { background-size: 3px 85%, 3px 40%, 3px 95%; }
+  50%      { background-size: 3px 60%, 3px 100%, 3px 35%; }
+  75%      { background-size: 3px 95%, 3px 55%, 3px 75%; }
+}
+/* wider queue tracks: they reach ~90% of the Save button's width (the panel only clips much further right) */
+html.ytlg ytmusic-player-queue-item { margin-right: -22px !important; }
+
+/* Performance: ~500 YouTube touch "ripple" divs come with will-change: opacity and became ~90 idle
+   compositing layers; every frame with the mouse moving paid for assembling them (Layerize). The ripple still works:
+   the browser promotes the layer only while the animation runs. */
+html.ytlg .ytSpecTouchFeedbackShapeStroke,
+html.ytlg .ytSpecTouchFeedbackShapeFill,
+html.ytlg yt-interaction .stroke,
+html.ytlg yt-interaction .fill { will-change: auto !important; }
+
+/* ======================================================================
+   REAL GLASS (theme sub-option): the window is transparent, with Windows acrylic behind it (on even when unfocused).
+   The app (main.rs) creates the window without the system bar and sets window.__YTLG_REAL; theme.js adds html.ytlg-real,
+   the macOS-style buttons (.ytlg-tl) and the drag strip (#ytlg-drag).
+   ====================================================================== */
+html.ytlg.ytlg-real { background: transparent !important; }
+html.ytlg-real body { background: transparent !important; }
+
+/* ambient light: only a (faint) colored veil over the blurred desktop (the opaque background goes away) */
+html.ytlg-real #ytlg-amb {
+  background:
+    radial-gradient(52vw 46vw at 10% -8%, color-mix(in oklab, var(--a1) 21%, transparent), transparent 70%),
+    radial-gradient(44vw 40vw at 98% 10%, color-mix(in oklab, var(--a2) 18%, transparent), transparent 70%),
+    radial-gradient(64vw 44vw at 52% 110%, color-mix(in oklab, var(--a3) 38%, transparent), transparent 72%),
+    linear-gradient(160deg, rgba(40,40,120,.055), rgba(10,10,30,.125));
+}
+html.ytlg-real #ytlg-amb::after { background: linear-gradient(180deg, rgba(6,6,16,0), rgba(6,6,16,.1)); }
+/* window light border (Windows 11 already rounds the corners) */
+html.ytlg-real #ytlg-amb::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.16), inset 0 1px 0 rgba(255,255,255,.28); }
+
+/* stronger glass: lighter, more blur and a livelier edge glow */
+html.ytlg-real .ytlg-lg, html.ytlg-real ytmusic-player-bar, html.ytlg-real ytmusic-search-box .search-box {
+  background: linear-gradient(180deg, rgba(255,255,255,.2) 0%, rgba(255,255,255,.07) 38%, rgba(255,255,255,.03) 64%, rgba(255,255,255,.09) 100%), rgba(60,60,120,.11);
+  -webkit-backdrop-filter: blur(30px) saturate(220%) brightness(1.06);
+  backdrop-filter: blur(30px) saturate(220%) brightness(1.06);
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.75), inset -1px -1px 0 -.5px rgba(255,255,255,.32), inset 0 0 24px rgba(255,255,255,.1), inset 0 -14px 26px -18px rgba(255,255,255,.5), 0 18px 44px -16px rgba(0,0,20,.55), 0 2px 8px rgba(0,0,20,.16);
+}
+html.ytlg-real .ytlg-lg.panel {
+  background: linear-gradient(180deg, rgba(255,255,255,.2) 0%, rgba(255,255,255,.08) 24%, rgba(255,255,255,.05) 62%, rgba(255,255,255,.1) 100%), rgba(90,90,170,.1);
+}
+/* Sidebar without backdrop-filter in Real Glass. Behind it there is only the faint ambient light (the desktop blur
+   is Windows acrylic), so the filter changed almost nothing, but with the window transparent Chromium redoes the
+   blur only on the part of the screen that changed and left seams: lighter vertical strips that appeared and disappeared. */
+html.ytlg-real #ytlg-sb { -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* Background chosen in the tray (main.rs, apply_glass_bg). Without acrylic the desktop shows sharp behind the page:
+   "dim" darkens the background so the text stays readable; "clear" only removes the colored ambient light, which without the blur
+   turned into stains over the wallpaper. The sidebar gets a bit more body in both. */
+html.ytlg-real[data-ytlg-bg="dim"] #ytlg-amb::after { background: rgba(6,6,14,.42); }
+html.ytlg-real[data-ytlg-bg="clear"] #ytlg-amb { background: transparent; }
+html.ytlg-real[data-ytlg-bg="clear"] #ytlg-amb::after { background: none; }
+html.ytlg-real[data-ytlg-bg="dim"] #ytlg-sb, html.ytlg-real[data-ytlg-bg="clear"] #ytlg-sb {
+  background: linear-gradient(180deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,.06) 24%, rgba(255,255,255,.04) 62%, rgba(255,255,255,.08) 100%), rgba(14,14,26,.5);
+}
+html.ytlg-real .ytlg-lg.btnc { background: linear-gradient(180deg, rgba(255,255,255,.3) 0%, rgba(255,255,255,.1) 46%, rgba(255,255,255,.05) 100%), rgba(60,60,120,.14); }
+html.ytlg-real .ytlg-lg::after { background: linear-gradient(135deg, rgba(255,255,255,.9), rgba(255,255,255,.16) 22%, rgba(255,255,255,0) 46%, rgba(150,200,255,.28) 72%, rgba(255,180,230,.55) 100%); }
+
+/* window buttons, at the top of the sidebar */
+.ytlg-tl { display: flex; gap: 8px; padding: 4px 8px 12px; flex: none; cursor: default; }
+html.ytlg-rail .ytlg-tl { justify-content: center; padding-left: 0; padding-right: 0; gap: 7px; }
+#ytlg-root .ytlg-tl-b { width: 13px; height: 13px; border-radius: 50%; padding: 0; position: relative;
+  box-shadow: inset 0 0 0 .5px rgba(0,0,0,.25), inset 0 1px 1px rgba(255,255,255,.45); transition: transform .45s var(--jelly), filter .2s; }
+#ytlg-root .ytlg-tl-b.c { background: #ff5f57; }
+#ytlg-root .ytlg-tl-b.m { background: #febc2e; }
+#ytlg-root .ytlg-tl-b.x { background: #28c840; }
+#ytlg-root .ytlg-tl-b::after { content: ""; position: absolute; inset: 3px; opacity: 0; transition: opacity .15s; background: rgba(0,0,0,.5);
+  -webkit-mask: var(--g) center / contain no-repeat; mask: var(--g) center / contain no-repeat; }
+#ytlg-root .ytlg-tl-b.c::after { --g: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 2l6 6M8 2l-6 6' stroke='%23000' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E"); }
+#ytlg-root .ytlg-tl-b.m::after { --g: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5h6' stroke='%23000' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E"); }
+#ytlg-root .ytlg-tl-b.x::after { --g: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M3 2h5v5zM7 8H2V3z' fill='%23000'/%3E%3C/svg%3E"); }
+.ytlg-tl:hover .ytlg-tl-b::after { opacity: 1; }
+#ytlg-root .ytlg-tl-b:hover { transform: scale(1.15); }
+#ytlg-root .ytlg-tl-b:active { filter: brightness(.8); transform: scale(.9); }
+html.ytlg-blur #ytlg-root .ytlg-tl-b { background: rgba(255,255,255,.25); }
+
+/* drag strip: the top of the window between the sidebar and the search (the top buttons sit above it) */
+#ytlg-drag { position: fixed; top: 0; left: 0; right: var(--ytlg-drag-r, 330px); height: 76px; z-index: 2040; cursor: default; }
+/* open search grows ~70px to the left: the strip steps back with it so it does not cover the field */
+html.ytlg-real.ytlg-search-open #ytlg-drag { right: calc(var(--ytlg-drag-r, 330px) + 74px); }
+
+/* hero becomes a rounded glass card below the top bar, like the mockup */
+/* Minimum height, not fixed: with a 2-line title, description and buttons the text exceeded 320px and
+   "LISTEN AGAIN" was cut off at the top. Now the card grows as needed (background and shadow follow). */
+html.ytlg-real #ytlg-hero { height: auto; min-height: 320px; margin: 0 24px 30px calc(var(--sbw) + 20px); border-radius: 32px; isolation: isolate;
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.55), inset -1px -1px 0 -.5px rgba(255,255,255,.2), 0 24px 60px -24px rgba(0,0,20,.7);
+  transition: margin-left .85s var(--spring); }
+html.ytlg-real #ytlg-hero .hero-bg { inset: 0; -webkit-mask-image: none; mask-image: none; }
+html.ytlg-real #ytlg-hero .hero-shade { -webkit-mask-image: none; mask-image: none;
+  background: linear-gradient(90deg, rgba(30,10,50,.55) 0%, rgba(30,10,50,.35) 45%, rgba(30,10,50,0) 80%); }
+html.ytlg-real #ytlg-hero .hero-in { height: auto; min-height: 320px; padding: 30px 36px 32px 34px; }
+html.ytlg-real #ytlg-hero .hero-h { font-size: clamp(36px, 4vw, 56px); }
+html.ytlg-real #ytlg-hero .stack { transform: scale(.8); transform-origin: right bottom; margin-bottom: 0; }
+
+/* smoother animations: sections slide in, cards rise with a spring, bigger hover */
+@keyframes ytlg-rg-in { from { opacity: 0; transform: translateY(18px) scale(.985); } to { opacity: 1; transform: none; } }
+html.ytlg-real ytmusic-section-list-renderer > #contents > * { animation: ytlg-rg-in .9s var(--spring) backwards; }
+html.ytlg-real ytmusic-section-list-renderer > #contents > *:nth-child(2) { animation-delay: .06s; }
+html.ytlg-real ytmusic-section-list-renderer > #contents > *:nth-child(3) { animation-delay: .12s; }
+html.ytlg-real ytmusic-section-list-renderer > #contents > *:nth-child(4) { animation-delay: .18s; }
+html.ytlg-real #ytlg-hero { animation: ytlg-rg-in 1s var(--spring) backwards; }
+html.ytlg-real ytmusic-two-row-item-renderer:hover { transform: translateY(-6px) scale(1.03); }
+html.ytlg-real .ytlg-sb-i, html.ytlg-real .ytlg-nav-i { transition-duration: .3s, .9s; }
+html.ytlg-scrolling.ytlg-real ytmusic-two-row-item-renderer:hover { transform: none; }
+
+/* ======================================================================
+   Selection without colored glow: the pink halo (cover color) around the chosen item clashed with the glass.
+   Only the glass relief stays (light border and neutral shadow).
+   ====================================================================== */
+.ytlg-ind { box-shadow: inset 1px 1px 0 rgba(255,255,255,.65), inset -1px -1px 0 rgba(255,255,255,.2), inset 0 -6px 12px -8px rgba(255,255,255,.5), 0 6px 16px -8px rgba(0,0,0,.45); }
+.ytlg-sb-ind .ind-rim, .ytlg-sb-ghost .ind-rim { box-shadow: inset 1px 1px 0 rgba(255,255,255,.38), inset -1px -1px 0 rgba(255,255,255,.08), 0 6px 16px -10px rgba(0,0,0,.4); }
+html.ytlg ytmusic-chip-cloud-chip-renderer[is-selected] a,
+html.ytlg ytmusic-chip-cloud-chip-renderer a[aria-selected="true"] { box-shadow: inset 0 1px 0 #fff, inset 0 -2px 5px rgba(0,0,0,.1), 0 8px 20px -10px rgba(0,0,0,.5) !important; }
+html.ytlg ytmusic-responsive-list-item-renderer[play-button-state="paused"],
+html.ytlg ytmusic-player-queue-item[selected] { box-shadow: inset 1px 1px 0 rgba(255,255,255,.2) !important; }
+
+/* "by Jaumnx" next to the logo, in the condensed font of "Music" and slightly smaller */
+.ytlg-ytlogo { gap: 7px; }
+.ytlg-ytlogo { align-items: flex-end !important; padding-bottom: 7px; }
+.ytlg-by { flex: none; display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; line-height: 1; margin-bottom: 2px; font-family: "YouTube Sans", "Roboto Condensed", var(--ytlg-font) !important; }
+.ytlg-by i { font-style: normal; font-size: 12px; font-weight: 500; color: rgba(255,255,255,.55); font-family: inherit !important; }
+.ytlg-by b { font-size: 16px; font-weight: 600; letter-spacing: -.015em; color: #fff; font-family: inherit !important; text-shadow: 0 1px 8px rgba(0,0,0,.25); }
+.ytlg-liked.on { box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.7), 0 0 0 2px rgba(255,255,255,.5), 0 12px 26px -14px rgba(0,0,0,.5); }
+
+/* ---------- missing cover ----------
+   Before the cover arrives (empty src) or when it fails, the browser showed the broken image icon.
+   Now a theme placeholder appears: dark glass with a musical note. */
+html.ytlg img:not([src]), html.ytlg img[src=""], html.ytlg img.ytlg-noimg {
+  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff' stop-opacity='.16'/%3E%3Cstop offset='1' stop-color='%23ffffff' stop-opacity='.04'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='96' height='96' fill='%2316161f'/%3E%3Crect width='96' height='96' fill='url(%23g)'/%3E%3Cg fill='%23ffffff' fill-opacity='.55'%3E%3Cpath d='M44 33 66 27v6L44 39z'/%3E%3Crect x='42' y='33' width='4' height='31'/%3E%3Crect x='64' y='27' width='4' height='31'/%3E%3Cellipse cx='38' cy='64' rx='8' ry='6.5'/%3E%3Cellipse cx='60' cy='58' rx='8' ry='6.5'/%3E%3C/g%3E%3C/svg%3E");
+  object-fit: cover;
+}
+
+/* ======================================================================
+   Explore shortcuts and mood/genre grid: record language
+   - large cards: a vinyl (grooves + label in the category color) sticks out of the edge; spins and slides on hover
+   - pills: colored spine on the left, like on a record shelf (color sent by YouTube itself)
+   ====================================================================== */
+html.ytlg ytmusic-navigation-button-renderer[button-style="STYLE_ICON"] button {
+  min-height: 116px; padding: 18px 120px 18px 20px !important;
+  background:
+    radial-gradient(130% 150% at 0% 100%, color-mix(in oklab, var(--ytlg-orb) 34%, transparent), transparent 62%),
+    linear-gradient(160deg, rgba(255,255,255,.13), rgba(255,255,255,.03) 46%, rgba(255,255,255,.06)),
+    rgba(20,20,30,.66) !important;
+  transition: transform .7s var(--jelly), box-shadow .4s !important;
+}
+html.ytlg ytmusic-navigation-button-renderer[button-style="STYLE_ICON"] button:hover {
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.7), inset -1px -1px 0 -.5px rgba(255,255,255,.2), 0 22px 40px -18px color-mix(in oklab, var(--ytlg-orb) 60%, #000) !important;
+}
+/* the vinyl */
+html.ytlg ytmusic-navigation-button-renderer[button-style="STYLE_ICON"] button::before {
+  width: 168px !important; height: 168px !important; right: -62px !important; left: auto !important; top: calc(50% - 84px) !important;
+  filter: none !important; opacity: 1 !important; border-radius: 50%;
+  background:
+    radial-gradient(circle, #0b0b10 0 2.2%, var(--ytlg-orb) 2.6% 16%, color-mix(in oklab, var(--ytlg-orb) 70%, #000) 16.5% 17.5%, #101016 18% 20%, transparent 20.5%),
+    conic-gradient(from 20deg, transparent 0 6%, rgba(255,255,255,.16) 11%, transparent 18% 50%, rgba(255,255,255,.12) 61%, transparent 68%),
+    repeating-radial-gradient(circle, #16161e 0 1.5px, #22222c 1.5px 2.5px) !important;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), -12px 0 28px -6px rgba(0,0,0,.65);
+  transition: transform 1s var(--spring) !important;
+}
+html.ytlg ytmusic-navigation-button-renderer[button-style="STYLE_ICON"] button:hover::before { transform: translateX(-22px) rotate(140deg) !important; }
+/* icon on a glass label */
+html.ytlg ytmusic-navigation-button-renderer[button-style="STYLE_ICON"] yt-icon {
+  box-sizing: content-box; padding: 8px; border-radius: 50%; filter: none !important;
+  color: #fff !important; background: color-mix(in oklab, var(--ytlg-orb) 30%, rgba(255,255,255,.08));
+  box-shadow: inset 1px 1px 0 rgba(255,255,255,.45), inset -1px -1px 0 rgba(255,255,255,.1);
+}
+html.ytlg ytmusic-navigation-button-renderer[button-style="STYLE_ICON"] button { font-size: 20px !important; }
+
+/* mood/genre pills: colored spine */
+html.ytlg ytmusic-navigation-button-renderer[button-style="STYLE_SOLID"] button {
+  padding-left: 26px !important;
+  background:
+    linear-gradient(90deg, color-mix(in oklab, var(--ytlg-orb) 24%, transparent), transparent 58%),
+    linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,.03) 50%, rgba(255,255,255,.05)),
+    rgba(22,22,32,.64) !important;
+}
+html.ytlg ytmusic-navigation-button-renderer[button-style="STYLE_SOLID"] button::before {
+  width: 4px !important; height: auto !important; left: 12px !important; right: auto !important; top: 13px !important; bottom: 13px !important;
+  border-radius: 4px; filter: none !important; opacity: 1 !important; z-index: 0 !important;
+  background: var(--ytlg-orb) !important; box-shadow: 0 0 10px color-mix(in oklab, var(--ytlg-orb) 80%, transparent);
+  transition: transform .5s var(--jelly), box-shadow .3s !important;
+}
+html.ytlg ytmusic-navigation-button-renderer[button-style="STYLE_SOLID"] button:hover::before { transform: scaleY(1.25) !important; box-shadow: 0 0 16px var(--ytlg-orb); }
+
+@media (prefers-reduced-motion: reduce) {
+  html.ytlg ytmusic-navigation-button-renderer button::before { transition: none !important; }
+}
+
+/* ---------- cover play button: liquid glass ----------
+   The black background came from the button's native hover state (the background variable only covered the normal state).
+   Here the .content-wrapper background disappears in every state and the glass sits on #play-button. */
+html.ytlg ytmusic-item-thumbnail-overlay-renderer #play-button,
+html.ytlg ytmusic-item-thumbnail-overlay-renderer #play-button:hover {
+  --ytmusic-play-button-background-color: transparent !important;
+  --ytmusic-play-button-hover-background-color: transparent !important;
+  --ytmusic-play-button-active-background-color: transparent !important;
+}
+html.ytlg ytmusic-item-thumbnail-overlay-renderer #play-button .content-wrapper,
+html.ytlg ytmusic-item-thumbnail-overlay-renderer #play-button:hover .content-wrapper,
+html.ytlg ytmusic-item-thumbnail-overlay-renderer #play-button .content-wrapper:hover { background: transparent !important; background-color: transparent !important; box-shadow: none !important; }
+html.ytlg ytmusic-two-row-item-renderer ytmusic-item-thumbnail-overlay-renderer #play-button,
+html.ytlg ytmusic-responsive-list-item-renderer ytmusic-item-thumbnail-overlay-renderer #play-button,
+html.ytlg ytmusic-player-queue-item ytmusic-item-thumbnail-overlay-renderer #play-button {
+  position: relative; isolation: isolate; overflow: hidden; border-radius: 50% !important; color: #fff !important;
+  background: radial-gradient(120% 90% at 30% 15%, rgba(255,255,255,.34), rgba(255,255,255,.08) 48%, rgba(255,255,255,.02) 70%), linear-gradient(180deg, rgba(255,255,255,.1), rgba(255,255,255,.03)), rgba(255,255,255,.06) !important;
+  box-shadow: inset 1.5px 1.5px 0 -.5px rgba(255,255,255,.85), inset -1px -1px 0 -.5px rgba(255,255,255,.35), inset 0 0 10px rgba(255,255,255,.12), inset 0 -8px 14px -10px rgba(255,255,255,.45), 0 8px 22px -10px rgba(0,0,0,.55), 0 1px 3px rgba(0,0,0,.2) !important;
+}
+/* iridescent light border, same as the glass panels */
+html.ytlg ytmusic-two-row-item-renderer ytmusic-item-thumbnail-overlay-renderer #play-button::after,
+html.ytlg ytmusic-responsive-list-item-renderer ytmusic-item-thumbnail-overlay-renderer #play-button::after,
+html.ytlg ytmusic-player-queue-item ytmusic-item-thumbnail-overlay-renderer #play-button::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; padding: 1.25px;
+  background: linear-gradient(135deg, rgba(255,255,255,.85), rgba(255,255,255,.14) 24%, rgba(255,255,255,0) 48%, rgba(150,200,255,.25) 72%, rgba(255,180,230,.5) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+}
+html.ytlg ytmusic-item-thumbnail-overlay-renderer #play-button yt-icon { color: #fff !important; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); }
+/* blur only on the visible button (hover or playing): few at a time, does not weigh on scrolling */
+html.ytlg ytmusic-two-row-item-renderer:hover ytmusic-item-thumbnail-overlay-renderer #play-button,
+html.ytlg ytmusic-two-row-item-renderer ytmusic-item-thumbnail-overlay-renderer #play-button[state="playing"],
+html.ytlg ytmusic-two-row-item-renderer ytmusic-item-thumbnail-overlay-renderer #play-button[state="paused"],
+html.ytlg ytmusic-responsive-list-item-renderer:hover ytmusic-item-thumbnail-overlay-renderer #play-button,
+html.ytlg ytmusic-player-queue-item:hover ytmusic-item-thumbnail-overlay-renderer #play-button {
+  -webkit-backdrop-filter: blur(10px) saturate(190%) brightness(1.08) !important; backdrop-filter: blur(10px) saturate(190%) brightness(1.08) !important;
+}
+html.ytlg ytmusic-two-row-item-renderer ytmusic-item-thumbnail-overlay-renderer #play-button:hover { transform: scale(1.08) !important; }
+html.ytlg ytmusic-two-row-item-renderer ytmusic-item-thumbnail-overlay-renderer #play-button:active { transform: scale(.88) !important; }
+/* in rows and in the queue the button is smaller, centered on the cover */
+html.ytlg ytmusic-responsive-list-item-renderer ytmusic-item-thumbnail-overlay-renderer #play-button,
+html.ytlg ytmusic-player-queue-item ytmusic-item-thumbnail-overlay-renderer #play-button { width: 34px !important; height: 34px !important; display: grid !important; place-items: center; }
+html.ytlg ytmusic-responsive-list-item-renderer ytmusic-item-thumbnail-overlay-renderer #play-button .content-wrapper,
+html.ytlg ytmusic-player-queue-item ytmusic-item-thumbnail-overlay-renderer #play-button .content-wrapper { width: 34px !important; height: 34px !important; display: grid !important; place-items: center; }
+html.ytlg ytmusic-responsive-list-item-renderer ytmusic-item-thumbnail-overlay-renderer #play-button yt-icon,
+html.ytlg ytmusic-player-queue-item ytmusic-item-thumbnail-overlay-renderer #play-button yt-icon { width: 18px !important; height: 18px !important; margin: 0 !important; }

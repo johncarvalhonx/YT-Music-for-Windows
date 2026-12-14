@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "youtube-music",
+  "description": "The music.youtube.com page may only call ytm_state (current track), ytm_win (window buttons and dragging in Real Glass), ytm_real_glass (turns the mode on/off) and ytm_art (track cover for the toast).",
+  "windows": ["main"],
+  "remote": { "urls": ["https://music.youtube.com/*"] },
+  "permissions": ["allow-ytm-state", "allow-ytm-win", "allow-ytm-real-glass", "allow-ytm-art"]
+}

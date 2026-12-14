@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ytm-splash"
+description = "Enables the ytm_splash command without any pre-configured scope."
+commands.allow = ["ytm_splash"]
+
+[[permission]]
+identifier = "deny-ytm-splash"
+description = "Denies the ytm_splash command without any pre-configured scope."
+commands.deny = ["ytm_splash"]

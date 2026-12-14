@@ -1,0 +1,17 @@
+# build output
+node_modules/
+src-tauri/target/
+src-tauri/gen/
+out/
+release/
+
+# local tooling and editor folders
+.vscode/
+.idea/
+.rustc_info.json
+CACHEDIR.TAG
+
+# local-only material
+design/
+BUGS.md
+*.log

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-ytm-win"
+description = "Enables the ytm_win command without any pre-configured scope."
+commands.allow = ["ytm_win"]
+
+[[permission]]
+identifier = "deny-ytm-win"
+description = "Denies the ytm_win command without any pre-configured scope."
+commands.deny = ["ytm_win"]
